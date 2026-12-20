@@ -389,6 +389,14 @@
   }
 
   // ------------------------------------------------------------------ the wheel
+  // The name under each wedge's emoji: one line, or the category's own two-line version when the name is long.
+  function wheelLabel(c) {
+    var lines = c.wheel || [c.name.toUpperCase()], size = lines.length > 1 ? 8.6 : 9.5, out = '', i;
+    for (i = 0; i < lines.length; i++) {
+      out += '<text x="0" y="' + (17 + i * 9.5) + '" text-anchor="middle" font-size="' + size + '" font-weight="900" fill="#2b1408" font-family="sans-serif-black,Arial Black,sans-serif">' + esc(lines[i]) + '</text>';
+    }
+    return out;
+  }
   function wheelSvg(rot) {
     var n = CATS.length, R = 96, i;
     function pt(deg, r) {
@@ -401,7 +409,7 @@
       s += '<path d="M0,0 L' + pt(a0, R) + ' A' + R + ',' + R + ' 0 0 1 ' + pt(a1, R) + ' Z" fill="' + c.color + '" stroke="#120602" stroke-width="2"/>';
       s += '<g class="wl" data-c="' + i + '" transform="rotate(' + (a0 + G.WEDGE / 2) + ') translate(0,-62)">' +
         '<text x="0" y="2" text-anchor="middle" font-size="19">' + c.emoji + '</text>' +
-        '<text x="0" y="17" text-anchor="middle" font-size="9.5" font-weight="900" fill="#2b1408" font-family="sans-serif-black,Arial Black,sans-serif">' + esc(c.name.toUpperCase()) + '</text></g>';
+        wheelLabel(c) + '</g>';
     }
     s += '<circle r="13" fill="#fff4d6" stroke="#120602" stroke-width="3"/></g></svg>';
     return s;

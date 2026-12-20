@@ -405,6 +405,49 @@ const labelUnderPointer = (page) => page.evaluate(() => {
     await page.context().close();
   }
 
+  // ================================================================ the Sport & Hobbies category (wedge 3)
+  {
+    const page = await open(browser);
+    await startFromMenu(page);
+    await rnd(page, 0.58);                      // wedge 3
+    await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
+    await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
+    let d = await dbg(page);
+    ok(d.data.cat === 3, 'wedge 3 is picked');
+    ok((await labelUnderPointer(page)) === 3, 'the Sport & Hobbies wedge is the one under the pointer');
+    const cardText = await page.evaluate(() => document.querySelector('.result-card').textContent);
+    ok(/Sport & Hobbies/.test(cardText) && !/World/.test(cardText), 'the result card says Sport & Hobbies: ' + cardText);
+    await shot(page, '30-sport-landed'); await layout(page, 'spin result (Sport & Hobbies)');
+    await press(page, 'Enter'); await waitScene(page, 'cover');
+    await shot(page, '31-sport-cover'); await layout(page, 'pass the remote (Sport & Hobbies)');
+    await press(page, 'Enter'); await waitScene(page, 'turn');
+    d = await dbg(page);
+    ok(RAW.adult.sport.split('|').indexOf(d.data.word) >= 0, 'the word comes from the Sport & Hobbies list: ' + d.data.word);
+    await shot(page, '32-sport-turn'); await layout(page, 'describing turn (Sport & Hobbies)');
+    for (const w of ['Synchronised swimming', 'Clay pigeon shooting', 'Football sticker album']) {
+      await page.evaluate((word) => { window.wo._debug().data.word = word; window.wo._render(); }, w);
+      await layout(page, 'turn with "' + w + '"');
+    }
+    await press(page, 'Escape'); await press(page, 'Enter'); await waitScene(page, 'menu');
+    ok(page.errors.length === 0, 'no errors in the Sport & Hobbies turn: ' + page.errors.join('; '));
+    await page.context().close();
+  }
+
+  // the kids' words for the same category
+  {
+    const page = await open(browser);
+    await startFromMenu(page);
+    await rnd(page, 0.58);
+    await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
+    await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
+    await press(page, 'Enter'); await waitScene(page, 'cover');
+    await press(page, 'ArrowRight');
+    await press(page, 'Enter'); await waitScene(page, 'turn');
+    const d = await dbg(page);
+    ok(RAW.kids.sport.split('|').indexOf(d.data.word) >= 0, 'kids pack: the word comes from the kids Sport & Hobbies list: ' + d.data.word);
+    await page.context().close();
+  }
+
   // ================================================================ words are not repeated from game to game
   {
     const page = await open(browser);

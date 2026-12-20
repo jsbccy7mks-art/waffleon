@@ -9,7 +9,7 @@ This is an independent game with its own name and its own word lists. It is not 
 
 ## How to play
 
-1. **Spin the wheel.** It picks the category: Object, Nature, Action, World, Person, or **All Play**.
+1. **Spin the wheel.** It picks the category: Object, Nature, Action, Sport & Hobbies, Person, or **All Play**.
 2. **Pass the remote** to the describer. **Everyone else turns away from the TV**, because the word is shown on the screen.
 3. **Describe it.** Don't say the word or any part of it, don't spell it, no rhymes or "sounds like", no gestures.
    **OK** = got it, **down** = skip (free, but you can't go back to it).

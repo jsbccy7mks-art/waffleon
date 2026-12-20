@@ -78,23 +78,25 @@ var WORDS_RAW = {
       "Lagoon|Coral reef|Tide|Estuary|Meadow|Marsh|Moor|Valley|Mountain|Sand dune|Quicksand|Avalanche|Northern lights|" +
       "Solar eclipse|Full moon|Shooting star|Milky Way|Comet|Black hole|Tadpole|Caterpillar|Chrysalis|Beehive",
 
-    world: "Big Ben|Tower Bridge|Buckingham Palace|Stonehenge|Loch Ness|Giant's Causeway|Snowdon|Ben Nevis|Lake District|" +
-      "Cotswolds|Blackpool Tower|Brighton Pier|White Cliffs of Dover|Hadrian's Wall|Edinburgh Castle|Windsor Castle|" +
-      "Tower of London|Westminster Abbey|St Paul's Cathedral|London Eye|Piccadilly Circus|Trafalgar Square|Hyde Park|" +
-      "Wembley Stadium|Wimbledon|Glastonbury|Notting Hill Carnival|Edinburgh Festival|Bonfire Night|Remembrance Sunday|" +
-      "Pancake Day|Boxing Day|Burns Night|Trooping the Colour|The Grand National|Henley Regatta|Cheese rolling|" +
-      "Eisteddfod|Eiffel Tower|Louvre|Colosseum|Leaning Tower of Pisa|Sagrada Familia|Acropolis|Brandenburg Gate|" +
-      "Dutch windmill|Matterhorn|Mont Blanc|Venice canals|Gondola|Vatican|Taj Mahal|Great Wall of China|Forbidden City|" +
-      "Mount Fuji|Sydney Opera House|Uluru|Great Barrier Reef|Niagara Falls|Grand Canyon|Statue of Liberty|" +
-      "Empire State Building|Times Square|Hollywood sign|Golden Gate Bridge|Disneyland|Mount Rushmore|Machu Picchu|" +
-      "Christ the Redeemer|Amazon River|Galapagos Islands|Easter Island|Pyramids of Giza|Sphinx|Victoria Falls|" +
-      "Table Mountain|Serengeti|Sahara Desert|Mount Everest|Antarctica|North Pole|Bermuda Triangle|Atlantis|Silk Road|" +
-      "Panama Canal|Suez Canal|Channel Tunnel|Orient Express|Titanic|Mayflower|Magna Carta|Roman baths|Viking longship|" +
-      "Medieval castle|Gunpowder Plot|Great Fire of London|Battle of Hastings|Industrial Revolution|Gold rush|Wild West|" +
-      "Olympics|World Cup|Eurovision|Oscars|Christmas market|Carnival in Rio|Oktoberfest|Chinese New Year|Diwali|" +
-      "Hogmanay|Thanksgiving|Halloween|Mardi Gras|La Tomatina|Running of the bulls|Iceland|New Zealand|Brazil|Egypt|" +
-      "Japan|Canada|Switzerland|Morocco|Mexico|Australia|India|Kenya|Greenland|Scotland|Wales|Ireland|Cornwall|" +
-      "Yorkshire Dales|Isle of Wight|Lands End|Fish market|Eden Project|Angel of the North|Crufts|Cowes Week",
+    sport: "Football|Rugby|Cricket|Tennis|Golf|Darts|Snooker|Pool|Bowls|Croquet|Badminton|Squash|Netball|Hockey|" +
+      "Basketball|Baseball|Volleyball|Judo|Karate|Sumo wrestling|Gymnastics|Trampolining|Synchronised swimming|" +
+      "Water polo|Kayaking|Ice skating|Curling|Ice hockey|Bobsleigh|Mountain biking|Horse racing|Show jumping|" +
+      "Polo|Marathon|Hurdles|Pole vault|High jump|Javelin|Discus|Shot put|Relay race|Triathlon|Formula One|" +
+      "Go karting|Penalty kick|Corner kick|Offside|Hat-trick|Hole in one|Bullseye|Home run|Slam dunk|" +
+      "Goalkeeper|Yellow card|Red card|Golf club|Tennis racket|Boxing gloves|Ice rink|Swimming goggles|" +
+      "Hockey stick|Rugby scrum|Fly fishing|Bird watching|Gardening|Photography|Painting|Pottery|Origami|Chess|" +
+      "Crossword|Sudoku|Stamp collecting|Train spotting|Model railway|Metal detecting|Scrapbooking|Calligraphy|" +
+      "Candle making|Embroidery|Crochet|Woodwork|Beekeeping|Camping|Geocaching|Karaoke|Poker|Escape room|" +
+      "Magic tricks|Ventriloquism|Book club|Allotment|Morris dancing|Ballet|Yoga|Zumba|Wild swimming|" +
+      "Paddleboarding|Crazy golf|Ten-pin bowling|Card game|Board game|Lawn bowls|Pilates|Fell walking|Gym|" +
+      "Personal trainer|Running club|Parkrun|Medal ceremony|Boules|Skittles|Cribbage|Quoits|Orienteering|" +
+      "Rambling|Clay pigeon shooting|Falconry|Quilting|Whittling|Wine tasting|Cake decorating|Flower arranging|" +
+      "Bonsai|Sketching|Life drawing|Amateur dramatics|Choir|Brass band|Bell ringing|Dungeons and Dragons|" +
+      "Drone flying|Stargazing|Foraging|Dog show|Pigeon racing|Whippet racing|Wimbledon|Premier League|" +
+      "Grand slam|Tour de France|Super Bowl|The Ashes|Boat Race|Six Nations|Ryder Cup|Cup final|Olympic Games|" +
+      "World Cup|Grand National|Penalty shootout|Own goal|Free kick|Throw-in|Half-time|Extra time|Scoreboard|" +
+      "Stadium|Golf course|Putting green|Bunker|Snooker hall|Bowling alley|Fantasy football|Transfer window|" +
+      "Pitch invasion|Mexican wave|Season ticket|Olympic torch|Marching band",
 
     random: "Traffic jam|Bank holiday|Cup of tea|Fish and chips|Sunday roast|Full English breakfast|Chip shop|Pub quiz|" +
       "Karaoke night|Stag do|Hen party|Wedding speech|Job interview|Driving test|School reunion|Christmas jumper|" +
@@ -153,13 +155,19 @@ var WORDS_RAW = {
       "Wind|Sun|Moon|Star|Cloud|Rainbow|Thunder|Lightning|Puddle|Mud|River|Sea|Beach|Mountain|Hill|Island|" +
       "Waterfall|Volcano|Cave|Forest|Garden|Pond|Nest|Egg|Seed",
 
-    world: "Zoo|Farm|Park|Playground|School|Library|Hospital|Supermarket|Cinema|Swimming pool|Seaside|Funfair|Circus|" +
-      "Castle|Palace|Lighthouse|Bridge|Tunnel|Airport|Train station|Bus stop|Fire station|Police station|Post office|" +
-      "Bakery|Museum|London|Big Ben|Eiffel Tower|Pyramids|Great Wall of China|North Pole|South Pole|Outer space|" +
-      "Planet Earth|Mars|Jungle|Desert|Ocean|Antarctica|Africa|Australia|America|England|Scotland|Wales|Ireland|" +
-      "France|Spain|Italy|Egypt|China|Japan|Disneyland|Christmas|Easter|Halloween|Bonfire Night|Birthday party|" +
-      "Fireworks|Pancake Day|Holiday|Camping|Picnic|Treehouse|Igloo|Windmill|Pirate ship|Space rocket|Santa's grotto|" +
-      "Toy shop|Sweet shop|Fish and chip shop|Ice cream van|Swimming lesson",
+    sport: "Cycling|Hopscotch|Leapfrog|Musical chairs|Trampoline|Roller skates|Skateboard|Ice skating|Skiing|" +
+      "Sledging|Gymnastics|Ballet|Karate|Tennis|Basketball|Rugby|Golf|Bowling|Archery|Horse riding|Fishing|" +
+      "Kite flying|Sandcastle|Rock pool|Bouncy castle|Goal|Penalty|Trophy|Medal|Winner|Lego|Jigsaw puzzle|" +
+      "Colouring|Play dough|Dressing up|Treasure hunt|Piggyback|Cartwheel|Handstand|Somersault|Hula hoop|" +
+      "Skipping rope|Marbles|Conkers|Board game|Snakes and ladders|Draughts|Chess|Snap|" +
+      "Pin the tail on the donkey|Duck duck goose|Charades|I spy|Water fight|Paddling pool|Sprinkler|Bike ride|" +
+      "Stabilisers|Armbands|Goggles|Cricket|Baseball|Badminton|Table tennis|Swimming race|Sports day|" +
+      "Egg and spoon race|Sack race|Tug of war|Three-legged race|Relay race|Football match|Rock climbing|" +
+      "Camping|Den building|Magic tricks|Pottery|Gardening|Bird watching|Stickers|Colouring book|Sandpit|" +
+      "Seesaw|Monkey bars|Climbing frame|Football pitch|Goalpost|Cheerleading|Pom-poms|Cycling helmet|" +
+      "Swimming cap|Swimming lesson|PE lesson|Football practice|Football sticker album|Bouncy ball|" +
+      "Skipping song|Puppet show|Baking cakes|Building blocks|Train set|Toy cars|Pogo stick|Space hopper|" +
+      "Frisbee|Beach ball|Lollipop race|Dance class|Football team",
 
     random: "Pizza|Chips|Ice cream|Chocolate|Sweets|Biscuit|Cake|Sandwich|Spaghetti|Pancakes|Fish fingers|Sausage|" +
       "Banana|Apple|Orange|Strawberry|Grapes|Carrot|Broccoli|Potato|Cheese|Milk|Toast|Cereal|Popcorn|Lollipop|Jelly|" +

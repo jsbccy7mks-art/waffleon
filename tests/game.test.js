@@ -105,7 +105,7 @@ test('a damaged store does not break the bank', () => {
 
 test('an unknown pack falls back to grown-up words', () => {
   const bank = new G.WordBank(RAW, null, seeded(6));
-  assert.ok(bank.next('nonsense', 'world'));
+  assert.ok(bank.next('nonsense', 'sport'));
 });
 
 // ------------------------------------------------------------------ the spinner

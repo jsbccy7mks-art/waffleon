@@ -8,7 +8,7 @@
     { id: 'object', name: 'Object', emoji: '\uD83D\uDCE6', color: '#ffd23f', blurb: 'Things you can touch' },
     { id: 'nature', name: 'Nature', emoji: '\uD83C\uDF33', color: '#3fcf6e', blurb: 'Animals, plants and weather' },
     { id: 'action', name: 'Action', emoji: '\uD83C\uDFC3', color: '#3d8bff', blurb: 'Things people do' },
-    { id: 'world', name: 'World', emoji: '\uD83C\uDF0D', color: '#ff7a3d', blurb: 'Places, events and history' },
+    { id: 'sport', name: 'Sport & Hobbies', emoji: '\u26BD', color: '#ff7a3d', blurb: 'Sports, games and pastimes', wheel: ['SPORT &', 'HOBBIES'] },
     { id: 'person', name: 'Person', emoji: '\uD83D\uDC64', color: '#e04fd0', blurb: 'Real and made-up people' },
     { id: 'random', name: 'All Play', emoji: '\uD83C\uDFB2', color: '#19c3d6', blurb: 'Anything goes. Every team can guess!' }
   ];
