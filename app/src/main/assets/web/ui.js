@@ -1,8 +1,9 @@
-// Waffle On: the screens, the remote control and the sounds. The rules live in game.js.
+// Waffle On: the screens, the remote control and the sounds. The rules live in game.js, the pictures in icons.js.
 (function () {
   'use strict';
 
   var G = window.WaffleGame;
+  var I = window.WaffleIcons;
   var CATS = G.CATS;
 
   // Add ?ts=0.1 to the address to make every timer about ten times faster (used by the tests).
@@ -47,7 +48,8 @@
     } catch (e) { actx = null; }
     return actx;
   }
-  function tone(freq, dur, type, vol, delay) {
+  // One soft note. freq2 (optional) makes it glide from freq to freq2.
+  function tone(freq, dur, type, vol, delay, freq2) {
     if (!cfg.sound) return;
     var a = audio();
     if (!a) return;
@@ -57,9 +59,10 @@
       var o = a.createOscillator();
       var g = a.createGain();
       o.type = type || 'sine';
-      o.frequency.value = freq;
+      o.frequency.setValueAtTime(freq, t0);
+      if (freq2) o.frequency.exponentialRampToValueAtTime(freq2, t0 + dur);
       g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(vol || 0.2, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(vol || 0.2, t0 + Math.min(0.02, dur / 3));
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
       o.connect(g);
       g.connect(a.destination);
@@ -85,16 +88,23 @@
   });
 
   var sfx = {
-    move: function () { tone(520, 0.04, 'sine', 0.07); },
-    tick: function () { tone(1400, 0.05, 'square', 0.07); },
-    spin: function () { tone(900, 0.035, 'triangle', 0.14); },
-    ding: function () { tone(880, 0.12, 'sine', 0.25); tone(1320, 0.22, 'sine', 0.25, 0.1); },
-    skip: function () { tone(300, 0.14, 'triangle', 0.22); },
-    buzzer: function () { tone(140, 0.9, 'sawtooth', 0.3); tone(110, 0.9, 'square', 0.15); },
-    step: function () { tone(660, 0.07, 'triangle', 0.14); },
-    count: function () { tone(520, 0.14, 'sine', 0.25); },
-    go: function () { tone(1040, 0.35, 'sine', 0.3); },
-    win: function () { [523, 659, 784, 1047, 784, 1047].forEach(function (f, i) { tone(f, 0.28, 'triangle', 0.25, i * 0.16); }); }
+    move: function () { tone(640, 0.05, 'sine', 0.08); },
+    tick: function () { tone(1400, 0.05, 'square', 0.06); },
+    // the wheel's pegs clicking past the pointer
+    spin: function () { tone(1250, 0.03, 'triangle', 0.13); tone(620, 0.04, 'sine', 0.06); },
+    // a word was right: a bright two-note chime
+    ding: function () { tone(988, 0.2, 'sine', 0.2); tone(1480, 0.36, 'sine', 0.2, 0.09); tone(1976, 0.4, 'sine', 0.05, 0.09); },
+    skip: function () { tone(360, 0.16, 'triangle', 0.18, 0, 220); },
+    buzzer: function () { tone(150, 0.9, 'sawtooth', 0.2); tone(113, 0.9, 'square', 0.1); tone(75, 0.9, 'sine', 0.2); },
+    step: function () { tone(660, 0.07, 'triangle', 0.13); },
+    count: function () { tone(520, 0.16, 'sine', 0.22); tone(260, 0.16, 'sine', 0.12); },
+    go: function () { tone(500, 0.3, 'triangle', 0.16, 0, 1500); tone(1040, 0.4, 'sine', 0.22, 0.1); tone(1560, 0.4, 'sine', 0.1, 0.1); },
+    // the category is revealed
+    reveal: function () { tone(330, 0.3, 'triangle', 0.14, 0, 990); tone(784, 0.5, 'sine', 0.16, 0.22); tone(1175, 0.5, 'sine', 0.12, 0.22); },
+    win: function () {
+      [523, 659, 784, 1047].forEach(function (f, i) { tone(f, 0.3, 'triangle', 0.2, i * 0.15); tone(f * 2, 0.3, 'sine', 0.05, i * 0.15); });
+      [523, 659, 784, 1047].forEach(function (f) { tone(f, 1.1, 'triangle', 0.14, 0.7); });
+    }
   };
 
   // ------------------------------------------------------------------ state and helpers
@@ -113,6 +123,12 @@
     scene = { name: name, data: data || {} };
     music.setMode(musicMode());
     render();
+    // Each new screen fades in. (A plain re-render, such as moving the focus, does not.)
+    var s = $app.firstChild;
+    if (s && s.className && s.className.indexOf('screen') >= 0) {
+      s.className += ' enter';
+      s.style.animationDuration = Math.max(0.01, 0.35 * TS) + 's';
+    }
   }
   function render() {
     var sc = scenes[scene.name];
@@ -131,21 +147,47 @@
   }
   function $(id) { return document.getElementById(id); }
 
-  function teamBadge(t, big) {
-    return '<span class="tb' + (big ? ' big' : '') + '" style="background:' + t.color + '"><span class="e">' + t.emoji + '</span>' + esc(t.name) + '</span>';
+  // ---- little pieces of markup
+  function ic(name, cls) { return I.svg(name, cls); }
+  function K(text) { return '<span class="key">' + text + '</span>'; }       // a key cap with words
+  function KI(name) { return '<span class="key">' + ic(name) + '</span>'; }  // a key cap with an arrow
+  function hint(parts) { return '<div class="hint">' + parts.join('<span class="sep"></span>') + '</div>'; }
+
+  // size: 'big', 'small' or nothing (true also means big). focus puts the gold ring on it.
+  function teamBadge(t, size, focus) {
+    var cls = 'tb' + (size === true || size === 'big' ? ' big' : (size === 'small' ? ' small' : '')) + (focus ? ' focus' : '');
+    return '<span class="' + cls + '"><span class="e" style="background:' + t.color + '">' + ic(t.icon) + '</span>' + esc(t.name) + '</span>';
   }
   function catPill(c, big) {
-    return '<span class="pill' + (big ? ' big' : '') + '" style="background:' + c.color + '">' + c.emoji + ' ' + esc(c.name) + '</span>';
+    return '<span class="pill' + (big ? ' big' : '') + '" style="background:' + c.color + '"><span class="e">' + ic(c.icon) + '</span>' + esc(c.name) + '</span>';
   }
   function logoHtml() {
-    return '<div class="logo"><span class="l1">Waffle</span><span class="l2">On</span></div>';
+    return '<div class="logo"><span class="l1">Waffle</span> <span class="l2">On</span></div>';
   }
-  function waffleHtml(small) {
-    return '<div class="waffle' + (small ? ' small' : '') + '"><div class="syrup"></div><div class="butter"></div></div>';
+
+  // Mixes a #rrggbb colour with white (amount > 0) or black (amount < 0).
+  function tint(hex, amount) {
+    var n = parseInt(hex.slice(1), 16), out = [], i, v;
+    var target = amount < 0 ? 0 : 255, f = Math.abs(amount);
+    for (i = 16; i >= 0; i -= 8) {
+      v = (n >> i) & 255;
+      out.push(Math.round(v + (target - v) * f));
+    }
+    return 'rgb(' + out.join(',') + ')';
+  }
+  // A big, faint copy of an icon for the corner of a card (as a CSS background picture).
+  function watermark(name) {
+    var body = I.body(name).replace(/currentColor/g, '#2a1508');
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><g opacity=".13">' + body + '</g></svg>';
+    return "url('data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg).replace(/'/g, '%27') + "')";
+  }
+  function cardBg(c, mark) {
+    return 'background:' + (mark ? watermark(c.icon) + ' right -1.5rem bottom -2rem / 17rem 17rem no-repeat, ' : '') +
+      'linear-gradient(160deg,' + tint(c.color, 0.26) + ',' + c.color + ' 70%,' + tint(c.color, -0.08) + ')';
   }
 
   function confetti(n) {
-    var colors = ['#ffd23f', '#ff6f91', '#3fcf6e', '#3d8bff', '#e04fd0', '#ff9f1c', '#fff4d6'];
+    var colors = ['#f4b63f', '#f0486e', '#4ccb6e', '#3c8df5', '#b35be0', '#f2733f', '#fff4d6'];
     var html = '';
     for (var i = 0; i < n; i++) {
       html += '<i style="left:' + Math.floor(Math.random() * 100) + '%;background:' + colors[i % colors.length] +
@@ -193,7 +235,7 @@
   function openQuit() {
     overlayOpen = true;
     $overlay.className = 'show';
-    $overlay.innerHTML = '<div class="box">Stop this game?<small>OK = yes, back to the menu<br>BACK = keep playing</small></div>';
+    $overlay.innerHTML = '<div class="box">Stop this game?<small>' + K('OK') + ' Yes, back to the menu<br>' + K('BACK') + ' Keep playing</small></div>';
   }
   function closeOverlay() { overlayOpen = false; $overlay.className = ''; $overlay.innerHTML = ''; }
   function endGame() {
@@ -209,6 +251,7 @@
     var n = scene.name;
     if (n === 'menu') return false;
     if (n === 'how') { go('menu', { f: 1 }); return true; }
+    if (n === 'update') { go('menu', { f: 2 }); return true; }
     if (n === 'setup') { go('menu', { f: 0 }); return true; }
     if (n === 'winner') { $fx.innerHTML = ''; game = null; go('menu', { f: 0 }); return true; }
     if (n === 'turn' && scene.data.pick && !scene.data.over) { scene.data.pick = null; render(); return true; }
@@ -216,45 +259,146 @@
     return true;
   }
 
+  // ------------------------------------------------------------------ updates
+  // The Android app offers "WaffleNative" (Updater.java). In a desktop browser there is none, and the menu has no Updates row.
+  var NATIVE = (window.WaffleNative && typeof window.WaffleNative.check === 'function') ? window.WaffleNative : null;
+  var upd = { state: 'idle', version: '', notes: '', pct: 0, message: '', current: '' };
+  if (NATIVE) {
+    try { upd.current = JSON.parse(NATIVE.version()).name || ''; } catch (e) { upd.current = ''; }
+  }
+  // What Updater.java tells us: {state: checking | none | available | downloading | ready | permission | installing | error, ...}
+  function onUpdate(o) {
+    if (!o || typeof o.state !== 'string') return;
+    var was = upd.state;
+    upd.state = o.state;
+    if (typeof o.version === 'string') upd.version = o.version;
+    if (typeof o.notes === 'string') upd.notes = o.notes;
+    if (typeof o.pct === 'number') upd.pct = o.pct;
+    upd.message = typeof o.message === 'string' ? o.message : '';
+    if (scene.name === 'update' || scene.name === 'menu') {
+      var bar = $('updbar'), pc = $('updpct');
+      if (was === 'downloading' && upd.state === 'downloading' && bar && pc) {   // only the bar moved
+        bar.style.width = upd.pct + '%';
+        pc.textContent = upd.pct + '%';
+      } else {
+        render();
+      }
+    }
+  }
+  // The short words shown on the menu's Updates row.
+  function updShort() {
+    switch (upd.state) {
+      case 'checking': return 'Checking\u2026';
+      case 'available': return upd.version ? 'v' + upd.version + ' ready' : 'Update ready';
+      case 'downloading': return upd.pct + '%';
+      case 'ready': return 'Install now';
+      case 'permission': return 'One more step';
+      case 'installing': return 'Installing\u2026';
+      case 'error': return 'Try again';
+      default: return upd.current ? 'v' + upd.current : 'Up to date';
+    }
+  }
+  function updPress() {
+    if (!NATIVE) return;
+    var s2 = upd.state;
+    if (s2 === 'available') NATIVE.download();
+    else if (s2 === 'ready' || s2 === 'permission') NATIVE.install();
+    else if (s2 === 'idle' || s2 === 'none' || s2 === 'error') NATIVE.check();
+  }
+  // A moment after the game opens, quietly look for a newer version.
+  if (NATIVE) setTimeout(function () { if (upd.state === 'idle') NATIVE.check(); }, 2500);
+
   // ------------------------------------------------------------------ menu
   scenes.menu = {
     render: function () {
       var f = scene.data.f || 0;
       return '<div class="screen menu">' +
-        '<div class="menu-left">' + waffleHtml() + '</div>' +
-        '<div class="menu-right">' + logoHtml() +
+        '<div class="menu-left"><div class="mark">' + ic('logo') + '</div></div>' +
+        '<div class="menu-right">' + logoHtml() + '<div class="tag">Describe it. Don\'t say it!</div>' +
         '<div class="mbtns">' +
-        '<div class="mbtn go' + (f === 0 ? ' focus' : '') + '" data-i="0">Play</div>' +
-        '<div class="mbtn' + (f === 1 ? ' focus' : '') + '" data-i="1">How to play</div>' +
+        '<div class="mbtn go' + (f === 0 ? ' focus' : '') + '" data-i="0"><span>Play</span>' + ic('chevR') + '</div>' +
+        '<div class="mbtn' + (f === 1 ? ' focus' : '') + '" data-i="1"><span>How to play</span>' + ic('chevR') + '</div>' +
+        (NATIVE ? '<div class="mbtn upd' + (f === 2 ? ' focus' : '') + (upd.state === 'available' || upd.state === 'ready' ? ' hot' : '') + '" data-i="2"><span>Updates</span><span class="st">' + updShort() + '</span></div>' : '') +
         '</div></div>' +
-        '<div class="hint"><b>\u25B2 \u25BC</b> choose &nbsp;\u00B7&nbsp; <b>OK</b> select &nbsp;\u00B7&nbsp; <b>BACK</b> leave</div>' +
+        hint([KI('chevU') + KI('chevD') + 'Choose', K('OK') + 'Select', K('BACK') + 'Leave']) +
         '</div>';
     },
     key: function (k) {
       var d = scene.data;
       if (k === 'up' && (d.f || 0) > 0) { d.f = 0; sfx.move(); render(); }
-      else if (k === 'down' && (d.f || 0) < 1) { d.f = 1; sfx.move(); render(); }
+      else if (k === 'down' && (d.f || 0) < (NATIVE ? 2 : 1)) { d.f = (d.f || 0) + 1; sfx.move(); render(); }
       else if (k === 'ok') {
-        if ((d.f || 0) === 0) go('setup', { f: 4 }); else go('how');
+        if ((d.f || 0) === 0) go('setup', { f: 4 });
+        else if (d.f === 1) go('how');
+        else { go('update'); if (upd.state === 'idle' || upd.state === 'none' || upd.state === 'error') updPress(); }
       }
     },
     click: function (i) { scene.data.f = i; this.key('ok'); }
   };
 
+  // ------------------------------------------------------------------ the update screen
+  function notesHtml(text) {
+    var lines = String(text || '').replace(/\r/g, '').split('\n'), out = [], i;
+    for (i = 0; i < lines.length && out.length < 5; i++) {
+      var t = lines[i].replace(/^[\s*#>-]+/, '').replace(/\s+$/, '');
+      if (t) out.push('<li>' + esc(t.length > 110 ? t.slice(0, 107) + '...' : t) + '</li>');
+    }
+    return out.length ? '<ul>' + out.join('') + '</ul>' : '';
+  }
+  scenes.update = {
+    render: function () {
+      var st = upd.state, title, sub = '', body = '', action = '', icon = 'download';
+      if (st === 'checking') { title = 'Checking for updates\u2026'; icon = 'refresh'; }
+      else if (st === 'available') {
+        title = 'Update available';
+        sub = 'Version ' + esc(upd.version) + (upd.current ? ' (you have ' + esc(upd.current) + ')' : '');
+        body = notesHtml(upd.notes) ? '<div class="notes"><h3>What\u2019s new</h3>' + notesHtml(upd.notes) + '</div>' : '';
+        action = 'Download update';
+      } else if (st === 'downloading') {
+        title = 'Downloading\u2026';
+        body = '<div class="prog"><i id="updbar" style="width:' + upd.pct + '%"></i></div><div class="pct" id="updpct">' + upd.pct + '%</div>';
+      } else if (st === 'ready') {
+        title = 'Ready to install';
+        sub = 'Android will ask you to confirm. When it finishes, open Waffle On again.';
+        action = 'Install now';
+      } else if (st === 'permission') {
+        title = 'One quick setting';
+        sub = 'Allow Waffle On to install updates: turn on the switch on the screen that just opened, press BACK, then press OK here.';
+        action = 'Install now';
+      } else if (st === 'installing') { title = 'Installing\u2026'; sub = 'Confirm on the screen that opened.'; }
+      else if (st === 'error') { title = 'Couldn\u2019t update'; sub = esc(upd.message || 'Something went wrong.'); action = 'Try again'; icon = 'refresh'; }
+      else {
+        title = 'You\u2019re up to date';
+        sub = upd.current ? 'Waffle On ' + esc(upd.current) : '';
+        action = 'Check again';
+        icon = 'check';
+      }
+      return '<div class="screen updscreen"><div class="uico">' + ic(icon) + '</div><h1>' + title + '</h1>' +
+        (sub ? '<div class="usub">' + sub + '</div>' : '') + body +
+        (action ? '<div class="mbtn go focus ubtn" data-i="0"><span>' + action + '</span></div>' : '') +
+        hint([K('OK') + 'Select', K('BACK') + 'Menu']) + '</div>';
+    },
+    key: function (k) { if (k === 'ok') updPress(); },
+    click: function () { updPress(); }
+  };
+
   // ------------------------------------------------------------------ how to play
+  function step(n, icon, title, text) {
+    return '<div class="step"><span class="no">' + n + '</span><div class="ico">' + ic(icon) + '</div><h3>' + title + '</h3>' + text + '</div>';
+  }
   scenes.how = {
     render: function () {
       return '<div class="screen how">' +
         '<h1>How to play</h1>' +
         '<div class="steps">' +
-        '<div class="step"><span class="n">\uD83C\uDFA1</span><b>Spin the wheel</b><br>It picks the category. Land on <b>All Play</b> and every team can shout answers.</div>' +
-        '<div class="step"><span class="n">\uD83D\uDE48</span><b>Pass the remote</b><br>One person describes. <b>Everyone else turns away</b> from the TV and listens.</div>' +
-        '<div class="step"><span class="n">\uD83D\uDCAC</span><b>Describe it</b><br>The describer sees the word. <b>OK</b> = got it, <b>\u25BC</b> = skip.</div>' +
-        '<div class="step"><span class="n">\uD83C\uDFC1</span><b>Race to the end</b><br>Each word moves your team one square. First to the finish wins!</div>' +
+        step(1, 'wheel', 'Spin the wheel', 'It picks the category. Land on <strong>All Play</strong> and every team can shout answers.') +
+        step(2, 'remote', 'Pass the remote', 'One person describes. <strong>Everyone else turns away</strong> from the TV and listens.') +
+        step(3, 'chat', 'Describe it', 'The describer sees the word. ' + K('OK') + ' = got it, ' + KI('chevD') + ' = skip.') +
+        step(4, 'flag', 'Race to the end', 'Each word moves your team one square. First to the finish wins!') +
         '</div>' +
-        '<div class="rules"><b>Not allowed:</b> saying the word or any part of it, spelling it, rhymes or \u201Csounds like\u201D, ' +
-        'and gestures or pointing. If someone cheats, change the score on the results screen with \u25C0 \u25B6.</div>' +
-        '<div class="hint"><b>OK</b> or <b>BACK</b> to go back</div>' +
+        '<div class="rules"><strong>Not allowed:</strong> saying the word or any part of it, spelling it, rhymes or \u201Csounds like\u201D, ' +
+        'and gestures or pointing. If someone cheats, change the score on the results screen with ' + KI('chevL') + KI('chevR') + '.</div>' +
+        hint([K('OK') + 'or' + K('BACK') + 'Back to the menu']) +
         '</div>';
     },
     key: function (k) { if (k === 'ok') go('menu', { f: 1 }); },
@@ -277,15 +421,15 @@
     render: function () {
       var f = scene.data.f;
       var prev = '';
-      for (var t = 0; t < cfg.teams; t++) prev += teamBadge(G.TEAMS[t], false);
+      for (var t = 0; t < cfg.teams; t++) prev += teamBadge(G.TEAMS[t]);
       var rows = '';
       for (var i = 0; i < SETUP.length; i++) {
         var r = SETUP[i];
-        rows += '<div class="row' + (f === i ? ' focus' : '') + '" data-i="' + i + '"><span>' + r.label + '</span><span class="val">\u25C0 ' + r.opts[r.get()] + ' \u25B6</span></div>';
+        rows += '<div class="row' + (f === i ? ' focus' : '') + '" data-i="' + i + '"><span>' + r.label + '</span><span class="val">' + ic('chevL') + r.opts[r.get()] + ic('chevR') + '</span></div>';
       }
       rows += '<div class="row go' + (f === SETUP.length ? ' focus' : '') + '" data-i="' + SETUP.length + '">Let\'s go!</div>';
       return '<div class="screen setup"><h1>Get set</h1><div class="preview">' + prev + '</div><div class="rows">' + rows + '</div>' +
-        '<div class="hint"><b>\u25B2 \u25BC</b> choose &nbsp;\u00B7&nbsp; <b>\u25C0 \u25B6</b> change &nbsp;\u00B7&nbsp; <b>OK</b> select &nbsp;\u00B7&nbsp; <b>BACK</b> menu</div></div>';
+        hint([KI('chevU') + KI('chevD') + 'Choose', KI('chevL') + KI('chevR') + 'Change', K('OK') + 'Select', K('BACK') + 'Menu']) + '</div>';
     },
     key: function (k) {
       var d = scene.data;
@@ -336,19 +480,26 @@
     var w = COLS * CELL + (COLS - 1) * GAP;
     var h = rows * CELL + (rows - 1) * GAP;
     var out = '<div class="board" style="width:' + w + 'rem;height:' + h + 'rem">';
+    // the path the teams follow: a gold line behind the squares that shows between them
+    var pts = [];
+    for (var j = 0; j <= g.track; j++) {
+      var q = cellXY(j);
+      pts.push((q.x + CELL / 2).toFixed(2) + ',' + (q.y + CELL / 2).toFixed(2));
+    }
+    out += '<svg class="trk" viewBox="0 0 ' + w + ' ' + h + '"><polyline points="' + pts.join(' ') + '" fill="none" stroke="#f4b63f" stroke-opacity=".42" stroke-width=".7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     for (var i = 0; i <= g.track; i++) {
       var p = cellXY(i);
       var cls = 'sq';
       var label = String(i);
       if (i === 0) { cls += ' start'; label = 'START'; }
-      else if (i === g.track) { cls += ' end'; label = '\uD83C\uDFC1'; }
+      else if (i === g.track) { cls += ' end'; label = ic('flag'); }
       else if (i % 10 === 0) cls += ' ten';
       else if (i % 2 === 0) cls += ' alt';
       out += '<div class="' + cls + '" style="left:' + p.x + 'rem;top:' + p.y + 'rem">' + label + '</div>';
     }
     for (var t = 0; t < g.teams.length; t++) {
       var tp = tokenXY(t, shown[t]);
-      out += '<div class="token" id="tok' + t + '" style="left:' + tp.x + 'rem;top:' + tp.y + 'rem;background:' + g.teams[t].color + '">' + g.teams[t].emoji + '</div>';
+      out += '<div class="token' + (t === g.turn ? ' now' : '') + '" id="tok' + t + '" style="left:' + tp.x + 'rem;top:' + tp.y + 'rem;background:' + g.teams[t].color + '">' + ic(g.teams[t].icon) + '</div>';
     }
     return out + '</div>';
   }
@@ -356,7 +507,7 @@
     var out = '<div class="panel">';
     for (var t = 0; t < g.teams.length; t++) {
       var tm = g.teams[t];
-      out += '<div class="tcard' + (t === g.turn ? ' now' : '') + '"><div class="nm">' + tm.emoji + ' ' + esc(tm.name) + '</div>' +
+      out += '<div class="tcard' + (t === g.turn ? ' now' : '') + '"><div class="hd"><span class="e" style="background:' + tm.color + '">' + ic(tm.icon) + '</span><span class="nm">' + esc(tm.name) + '</span></div>' +
         '<div class="sc" id="tsc' + t + '">' + shown[t] + ' / ' + g.track + '</div>' +
         '<div class="bar"><i id="tbar' + t + '" style="width:' + Math.round(100 * shown[t] / g.track) + '%;background:' + tm.color + '"></i></div></div>';
     }
@@ -365,13 +516,13 @@
   function bannerHtml(ready) {
     var t = game.teams[game.turn];
     if (!ready) return '<div class="banner"><div class="go">&nbsp;</div></div>';
-    return '<div class="banner">' + teamBadge(t, false) + '<div class="go">It\'s your turn! Press <b>OK</b> to spin the wheel</div></div>';
+    return '<div class="banner">' + teamBadge(t) + '<div class="go">Your turn!' + K('OK') + 'Spin the wheel</div></div>';
   }
   scenes.board = {
     render: function () {
       var d = scene.data;
       return '<div class="screen board-screen">' +
-        '<div class="top"><div class="tl">First to the \uD83C\uDFC1 wins</div><div class="tr">Turn ' + (game.turns + 1) + '</div></div>' +
+        '<div class="top"><div class="tl">First to the ' + ic('flag') + ' wins</div><div class="tr">Turn ' + (game.turns + 1) + '</div></div>' +
         '<div class="board-main">' + boardHtml(game, d.shown) + panelHtml(game, d.shown) + '</div>' +
         '<div id="bn">' + bannerHtml(d.ready && game.winner < 0) + '</div>' +
         '</div>';
@@ -410,29 +561,53 @@
   }
 
   // ------------------------------------------------------------------ the wheel
-  // The name under each wedge's emoji: one line, or the category's own two-line version when the name is long.
+  // The name under each wedge's icon: one line, or the category's own two-line version when the name is long.
   function wheelLabel(c) {
-    var lines = c.wheel || [c.name.toUpperCase()], size = lines.length > 1 ? 8.6 : 9.5, out = '', i;
+    var lines = c.wheel || [c.name.toUpperCase()], size = lines.length > 1 ? 8 : 8.8, out = '', i;
     for (i = 0; i < lines.length; i++) {
-      out += '<text x="0" y="' + (17 + i * 9.5) + '" text-anchor="middle" font-size="' + size + '" font-weight="900" fill="#2b1408" font-family="sans-serif-black,Arial Black,sans-serif">' + esc(lines[i]) + '</text>';
+      out += '<text x="0" y="' + (9 + i * 9.4) + '" text-anchor="middle" font-size="' + size + '" font-weight="800" letter-spacing=".5" fill="#2a1508" font-family="Montserrat,Arial,sans-serif">' + esc(lines[i]) + '</text>';
     }
     return out;
   }
-  function wheelSvg(rot) {
+  function wheelSvg(rot, landed) {
     var n = CATS.length, R = 96, i;
     function pt(deg, r) {
       var a = deg * Math.PI / 180;
       return (r * Math.sin(a)).toFixed(2) + ',' + (-r * Math.cos(a)).toFixed(2);
     }
-    var s = '<svg viewBox="-100 -100 200 200"><circle r="99" fill="#120602"/><g id="wheelrot" transform="rotate(' + rot.toFixed(2) + ')">';
+    var s = '<svg viewBox="-106 -106 212 212">' +
+      '<defs>' +
+      '<linearGradient id="rimg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe9a8"/><stop offset=".5" stop-color="#f4b63f"/><stop offset="1" stop-color="#a8650f"/></linearGradient>' +
+      '<radialGradient id="depth" cx="0" cy="0" r="96" gradientUnits="userSpaceOnUse"><stop offset=".4" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".32"/></radialGradient>' +
+      '</defs>' +
+      '<circle r="105" fill="url(#rimg)"/><circle r="97.5" fill="#1a0e08"/>' +
+      '<g id="wheelrot" transform="rotate(' + rot.toFixed(2) + ')">';
     for (i = 0; i < n; i++) {
       var a0 = i * G.WEDGE, a1 = (i + 1) * G.WEDGE, c = CATS[i];
-      s += '<path d="M0,0 L' + pt(a0, R) + ' A' + R + ',' + R + ' 0 0 1 ' + pt(a1, R) + ' Z" fill="' + c.color + '" stroke="#120602" stroke-width="2"/>';
-      s += '<g class="wl" data-c="' + i + '" transform="rotate(' + (a0 + G.WEDGE / 2) + ') translate(0,-62)">' +
-        '<text x="0" y="2" text-anchor="middle" font-size="19">' + c.emoji + '</text>' +
-        wheelLabel(c) + '</g>';
+      var dim = (landed !== undefined && landed !== i) ? ' dim' : '';
+      s += '<g class="wg' + dim + '"><path d="M0,0 L' + pt(a0, R) + ' A' + R + ',' + R + ' 0 0 1 ' + pt(a1, R) + ' Z" fill="' + c.color + '" stroke="#1a0e08" stroke-width="1.4"/>' +
+        '<g class="wl" data-c="' + i + '" transform="rotate(' + (a0 + G.WEDGE / 2) + ') translate(0,-66)">' +
+        '<g transform="translate(-11,-27) scale(' + (22 / 64).toFixed(4) + ')" style="color:#2a1508">' + I.body(c.icon) + '</g>' +
+        wheelLabel(c) + '</g></g>';
     }
-    s += '<circle r="13" fill="#fff4d6" stroke="#120602" stroke-width="3"/></g></svg>';
+    s += '</g><circle r="96" fill="url(#depth)"/>';
+    if (landed !== undefined) {
+      s += '<path d="M0,0 L' + pt(landed * G.WEDGE, R) + ' A' + R + ',' + R + ' 0 0 1 ' + pt((landed + 1) * G.WEDGE, R) + ' Z" transform="rotate(' + rot.toFixed(2) + ')" fill="none" stroke="#fff4d6" stroke-width="2.2" stroke-linejoin="round"/>';
+    }
+    // the rim lights: they chase each other while the wheel spins
+    s += '<g class="lights">';
+    for (i = 0; i < 20; i++) {
+      var an = i * 18 * Math.PI / 180;
+      s += '<circle class="' + (i % 2 ? 'b' : 'a') + '" cx="' + (101.3 * Math.sin(an)).toFixed(2) + '" cy="' + (-101.3 * Math.cos(an)).toFixed(2) + '" r="2.3" fill="#fffaf0"/>';
+    }
+    s += '</g>' +
+      // the hub, with the logo
+      '<circle r="19" fill="url(#rimg)"/><circle r="15.5" fill="#1a0e08"/>' +
+      '<g transform="translate(-11,-11) scale(' + (22 / 64).toFixed(4) + ')">' + I.body('logo') + '</g>' +
+      // the pointer: it flicks aside as each peg passes
+      '<g id="flap" transform="translate(0,-102)"><path d="M-10,-4 C-10,-13 10,-13 10,-4 L0,19 Z" fill="url(#rimg)" stroke="#1a0e08" stroke-width="1.4" stroke-linejoin="round"/>' +
+      '<circle r="4.4" fill="#1a0e08"/><circle r="2" fill="#f4b63f"/></g>' +
+      '</svg>';
     return s;
   }
   scenes.spin = {
@@ -440,18 +615,20 @@
       var d = scene.data;
       var t = game.teams[game.turn];
       var side;
-      if (d.phase === 'landed') {
+      var landed = d.phase === 'landed';
+      if (landed) {
         var c = CATS[d.cat];
-        side = teamBadge(t, false) +
-          '<div class="result-card pop" style="background:' + c.color + '"><div class="ci">' + c.emoji + '</div><div class="ct">' + esc(c.name) + '</div><div class="cb">' + esc(c.blurb) + '</div></div>' +
-          '<div class="sub">Press <b>OK</b> to carry on</div>';
+        side = teamBadge(t) +
+          '<div class="result-card pop" style="' + cardBg(c, false) + '"><div class="ci">' + ic(c.icon) + '</div><div class="ct">' + esc(c.name) + '</div><div class="cb">' + esc(c.blurb) + '</div></div>' +
+          '<div class="sub">' + K('OK') + 'Carry on</div>';
       } else {
-        side = teamBadge(t, false) + '<div class="big">Spin the wheel!</div>' +
-          '<div class="sub">' + (d.phase === 'ready' ? 'Press <b>OK</b> to spin' : '&nbsp;') + '</div>';
+        side = teamBadge(t) + '<div class="big">Spin the wheel!</div>' +
+          '<div class="sub">' + (d.phase === 'ready' ? K('OK') + 'Spin' : '&nbsp;') + '</div>';
       }
-      return '<div class="screen spin"><div class="wheelbox"><div class="pointer"></div>' + wheelSvg(d.rot) + '</div>' +
+      return '<div class="screen spin"><div class="wheelbox' + (landed ? ' landed' : '') + '" id="wbox">' + wheelSvg(d.rot, landed ? d.cat : undefined) + '</div>' +
         '<div class="spin-side">' + side + '</div></div>';
     },
+    after: function () { if (scene.data.phase === 'landed') sfx.reveal(); },
     key: function (k) {
       var d = scene.data;
       if (k !== 'ok') return;
@@ -468,9 +645,12 @@
     var dur = ms(4200);
     var t0 = performance.now();
     var lastWedge = 0;
+    var flick = 0;
     var me = scene;
     var sub = document.querySelector('.spin-side .sub');
     if (sub) sub.innerHTML = '&nbsp;';
+    var box = $('wbox');
+    if (box) box.className = 'wheelbox spinning';
     function frame() {
       if (scene !== me) return;
       var p = Math.min(1, (performance.now() - t0) / dur);
@@ -479,7 +659,10 @@
       var g = $('wheelrot');
       if (g) g.setAttribute('transform', 'rotate(' + rot.toFixed(2) + ')');
       var w = Math.floor(rot / G.WEDGE);
-      if (w !== lastWedge) { lastWedge = w; sfx.spin(); }
+      if (w !== lastWedge) { lastWedge = w; flick = 1; sfx.spin(); }
+      var fl = $('flap');
+      if (fl) fl.setAttribute('transform', 'translate(0,-102) rotate(' + (-28 * flick).toFixed(1) + ')');
+      flick *= 0.8;
       d.rot = rot;
       if (p < 1) { requestAnimationFrame(frame); return; }
       d.rot = target;
@@ -501,9 +684,9 @@
         '<div class="l1">Pass the remote to the describer</div>' +
         '<div class="l2">' + teamBadge(t, true) + '</div>' +
         (d.cat === 5 ? '<div class="allplay">ALL PLAY! Every team can shout answers</div>' : '') +
-        '<div class="look">\uD83D\uDE48 Everyone else: turn away from the TV!</div>' +
-        '<div class="packsel">Words: <span class="val">\u25C0 ' + G.PACKS[pack].name + ' \u25B6</span></div>' +
-        '<div class="hint">Describer: press <b>OK</b> when everyone is looking away &nbsp;\u00B7&nbsp; <b>\u25C0 \u25B6</b> change words</div></div>';
+        '<div class="look">' + ic('eyeOff') + 'Everyone else: turn away from the TV!</div>' +
+        '<div class="packsel">Words<span class="val">' + ic('chevL') + G.PACKS[pack].name + ic('chevR') + '</span></div>' +
+        hint([K('OK') + 'Start when everyone is looking away', KI('chevL') + KI('chevR') + 'Change words']) + '</div>';
     },
     key: function (k) {
       var t = game.teams[game.turn];
@@ -521,13 +704,28 @@
   };
 
   // ------------------------------------------------------------------ 3, 2, 1
+  // Draws the ring around the number again, emptying over one count.
+  function restartRing() {
+    var arc = $('carc');
+    if (!arc) return;
+    arc.style.animation = 'none';
+    void arc.getBoundingClientRect();
+    arc.style.animation = 'drain ' + (0.85 * TS).toFixed(3) + 's linear forwards';
+    var num = $('cn');
+    if (num) { num.className = 'num'; void num.offsetWidth; num.className = 'num pop'; }
+  }
   scenes.count = {
     render: function () {
       var c = CATS[scene.data.cat];
-      return '<div class="screen count">' + catPill(c, false) + '<div class="num" id="cn">' + scene.data.n + '</div><div class="l">Get ready to describe!</div></div>';
+      return '<div class="screen count">' + catPill(c, false) +
+        '<div class="ringbox"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="44"/>' +
+        '<circle class="arc" id="carc" cx="50" cy="50" r="44" transform="rotate(-90 50 50)"/></svg>' +
+        '<div class="num" id="cn">' + scene.data.n + '</div></div>' +
+        '<div class="l">Get ready to describe!</div></div>';
     },
     after: function () {
       sfx.count();
+      restartRing();
       later(countStep, ms(850));
     }
   };
@@ -537,6 +735,7 @@
     if (d.n > 0) {
       var el = $('cn');
       if (el) el.textContent = d.n;
+      restartRing();
       sfx.count();
       later(countStep, ms(850));
     } else {
@@ -568,12 +767,9 @@
   }
   function pickerHtml(d) {
     var chips = '';
-    for (var i = 0; i < game.teams.length; i++) {
-      var t = game.teams[i];
-      chips += '<span class="tb' + (i === d.pick.sel ? ' focus' : '') + '" style="background:' + t.color + '"><span class="e">' + t.emoji + '</span>' + esc(t.name) + '</span>';
-    }
+    for (var i = 0; i < game.teams.length; i++) chips += teamBadge(game.teams[i], false, i === d.pick.sel);
     return '<div class="picker"><h2>Who got it?</h2><div class="chips">' + chips + '</div>' +
-      '<div class="p"><b>\u25C0 \u25B6</b> choose &nbsp;\u00B7&nbsp; <b>OK</b> confirm &nbsp;\u00B7&nbsp; <b>BACK</b> cancel (the timer is paused)</div></div>';
+      '<div class="p">' + KI('chevL') + KI('chevR') + 'Choose<span class="sep"></span>' + K('OK') + 'Confirm<span class="sep"></span>' + K('BACK') + 'Cancel (the timer is paused)</div></div>';
   }
   scenes.turn = {
     render: function () {
@@ -581,13 +777,13 @@
       var c = CATS[d.cat];
       var t = game.teams[d.team];
       return '<div class="screen turn">' +
-        '<div class="tl">' + catPill(c, false) + '<br>' + teamBadge(t, false) + '</div>' +
+        '<div class="tl"><div>' + catPill(c, false) + '</div><div>' + teamBadge(t) + '</div></div>' +
         '<div class="timer" id="timer"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="44"/>' +
         '<circle class="arc" id="arc" cx="50" cy="50" r="44" transform="rotate(-90 50 50)" stroke-dasharray="' + RING + '" stroke-dashoffset="0"/></svg>' +
         '<div class="num" id="num">' + game.secs + '</div></div>' +
-        '<div class="wordwrap"><div class="wordcard" id="word" style="background:' + c.color + ';font-size:' + wordSize(d.word.length) + 'rem">' + esc(d.word) + '</div></div>' +
-        '<div class="turnfoot"><div class="got">\u2714 <span id="got">' + d.got.length + '</span></div>' +
-        '<div class="keys"><b>OK</b> = ' + (d.cat === 5 ? 'someone got it' : 'got it') + ' &nbsp;\u00B7&nbsp; <b>\u25BC</b> = skip</div></div>' +
+        '<div class="wordwrap"><div class="wordcard" id="word" style="' + cardBg(c, true) + ';font-size:' + wordSize(d.word.length) + 'rem">' + esc(d.word) + '</div></div>' +
+        '<div class="turnfoot"><div class="got">' + ic('check') + '<span id="got">' + d.got.length + '</span></div>' +
+        '<div class="keys">' + K('OK') + (d.cat === 5 ? 'Someone got it' : 'Got it') + '<span class="sep"></span>' + KI('chevD') + 'Skip</div></div>' +
         (d.pick ? pickerHtml(d) : '') + '</div>';
     },
     after: function () { paintTimer(); },
@@ -702,17 +898,17 @@
         for (i = 0; i < d.events.length; i++) counts[d.events[i]]++;
         var tl = '';
         for (i = 0; i < game.teams.length; i++) {
-          tl += '<span class="tb" style="background:' + game.teams[i].color + '"><span class="e">' + game.teams[i].emoji + '</span>' + esc(game.teams[i].name) + ' <b>+' + counts[i] + '</b></span>';
+          tl += '<span class="tb"><span class="e" style="background:' + game.teams[i].color + '">' + ic(game.teams[i].icon) + '</span>' + esc(game.teams[i].name) + ' <b>+' + counts[i] + '</b></span>';
         }
         mid = '<div class="ap-list">' + tl + '</div>';
       } else {
-        mid = '<div class="score"><span class="ar">' + (d.pts > 0 ? '\u25C0' : '&nbsp;') + '</span><span class="n">' + d.pts + '</span><span class="ar">' + (d.pts < d.max ? '\u25B6' : '&nbsp;') + '</span></div>' +
+        mid = '<div class="score"><span class="ar' + (d.pts > 0 ? '' : ' off') + '">' + ic('chevL') + '</span><span class="n">' + d.pts + '</span><span class="ar' + (d.pts < d.max ? '' : ' off') + '">' + ic('chevR') + '</span></div>' +
           '<div class="sqs">' + (d.pts === 1 ? 'square' : 'squares') + ' forward</div>';
       }
-      return '<div class="screen result"><h1>\u23F1 Time\'s up!</h1>' + teamBadge(t, false) + mid +
+      return '<div class="screen result"><h1>' + ic('clock') + 'Time\'s up!</h1>' + teamBadge(t) + mid +
         '<div class="lists"><div class="col"><h3>Got it (' + d.got.length + ')</h3>' + chips(d.got, 'ok', 170) + '</div>' +
         '<div class="col"><h3>Skipped (' + d.skipped.length + ')</h3>' + chips(d.skipped, 'no', 170) + '</div></div>' +
-        '<div class="hint">' + (allPlay ? '' : '<b>\u25C0 \u25B6</b> change the score &nbsp;\u00B7&nbsp; ') + '<b>OK</b> continue</div></div>';
+        hint((allPlay ? [] : [KI('chevL') + KI('chevR') + 'Change the score']).concat([K('OK') + 'Continue'])) + '</div>';
     },
     key: function (k) {
       var d = scene.data;
@@ -747,12 +943,13 @@
       var rows = '';
       for (var i = 0; i < order.length; i++) {
         var t = game.teams[order[i]];
-        rows += '<div class="r' + (order[i] === game.winner ? ' w' : '') + '"><span class="pl">' + ords[i] + '</span><span class="nm">' + t.emoji + ' ' + esc(t.name) + '</span><span>' + t.pos + ' / ' + game.track + '</span></div>';
+        rows += '<div class="r' + (order[i] === game.winner ? ' w' : '') + '"><span class="pl">' + ords[i] + '</span><span class="nm"><span class="e" style="background:' + t.color + '">' + ic(t.icon) + '</span>' + esc(t.name) + '</span><span>' + t.pos + ' / ' + game.track + '</span></div>';
       }
-      return '<div class="screen winner"><div class="cup">\uD83C\uDFC6</div><h1>And the winner is&hellip;</h1>' + teamBadge(w, true) +
+      return '<div class="screen winner"><div class="cup">' + ic('trophy') + '</div><h1>And the winner is&hellip;</h1>' + teamBadge(w, true) +
         '<div class="stand">' + rows + '</div>' +
         '<div class="btns"><div class="btn green' + (d.f === 0 ? ' focus' : '') + '" data-i="0">Play again</div>' +
-        '<div class="btn pink' + (d.f === 1 ? ' focus' : '') + '" data-i="1">Menu</div></div></div>';
+        '<div class="btn' + (d.f === 1 ? ' focus' : '') + '" data-i="1">Menu</div></div>' +
+        hint([KI('chevL') + KI('chevR') + 'Choose', K('OK') + 'Select']) + '</div>';
     },
     after: function () {
       if (!scene.data.fx) { scene.data.fx = true; confetti(90); sfx.win(); }
@@ -781,6 +978,7 @@
     // for the tests
     _debug: function () { return { scene: scene.name, data: scene.data, game: game, cfg: cfg, overlay: overlayOpen, ts: TS }; },
     _render: render,
+    onUpdate: onUpdate,
     _music: function () { return music.state(); }
   };
 

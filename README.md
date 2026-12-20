@@ -37,29 +37,36 @@ effects only, and off.
 
 ### Updating without uninstalling
 
-Android only installs an update over an app if both are signed with the same key. Without a key of your own the build
-uses a temporary debug key that changes between builds, so you would have to uninstall first. To fix that once and for all:
+Android only installs an update over an app if both are signed with the same key. The build looks after this for you:
+the first time it runs it makes one permanent key and keeps it in a hidden **draft release called `signing-key`**
+(drafts can only be seen by people who can push to the repo, so the key stays private). Every later build is signed with
+that same key, so there is nothing to set up. Please don't delete or publish that draft. If it is ever deleted, a new key is
+made and the app has to be uninstalled and installed again once.
 
-```
-tools/make-keystore.sh --set     # needs the GitHub CLI (gh) logged in; or run it without --set
-```
+Builds from before the permanent key (v1.0.2 and earlier) were signed with a temporary key, so move from those by
+uninstalling once. After that, open **Updates** in the menu: it checks GitHub for a newer release, shows what is new,
+downloads it and hands it to Android to install. The first time, Android asks you to allow Waffle On to install apps; turn
+that on, press BACK, and press OK again. The app also checks quietly a moment after it opens, and puts a dot next to Updates
+when something newer is ready. The "what is new" text is the commit message of the push that made the release.
 
-It creates `waffleon-release.jks` (keep that file safe, never commit it) and stores the four signing secrets
-(`WO_KEYSTORE_BASE64`, `WO_KEYSTORE_PASSWORD`, `WO_KEY_ALIAS`, `WO_KEY_PASSWORD`) in the repository.
-Every later build is then signed with the same key.
+Prefer your own key? Run `tools/make-keystore.sh --set` (needs the GitHub CLI, `gh`, logged in). It stores the four signing
+secrets (`WO_KEYSTORE_BASE64`, `WO_KEYSTORE_PASSWORD`, `WO_KEY_ALIAS`, `WO_KEY_PASSWORD`) in the repository, and the build
+uses those instead of the hidden draft. Keep `waffleon-release.jks` safe and never commit it.
 
 ## How it works
 
-The app is a thin Android shell (`MainActivity.java`) that shows a web page in a WebView. The whole game is in
+The app is a thin Android shell (`MainActivity.java`, plus `Updater.java` for in-app updates) that shows a web page in a WebView. The whole game is in
 `app/src/main/assets/web`:
 
 | File | What it does |
 | --- | --- |
 | `game.js` | The rules: teams, moving along the board, the wheel, and the word bank that never repeats a word |
 | `ui.js` | The screens, the remote control keys, sound effects, and the timer |
+| `icons.js` | Every icon (categories, teams, arrows, logo, trophy), drawn as small SVGs. There are no emojis and no image files |
 | `music.js` | The background music, made on the spot with the browser's audio (no sound files) |
 | `words.js` | The word lists |
-| `style.css` | How it looks (sized for a 1080p TV, scales to any size) |
+| `style.css` | How it looks: a dark espresso backdrop, one gold accent, soft shadows (sized for a 1080p TV, scales to any size) |
+| `fonts.css` | The Montserrat font, embedded in the app so it looks the same on every TV (see Credits) |
 
 The remote's BACK button goes to the game first (`window.wo.onBack()`): it closes boxes, goes back a screen, or asks
 "Stop this game?", and only leaves the app from the main menu.
@@ -81,7 +88,8 @@ Add `?ts=0.1` to the address to make every timer about ten times faster.
 node tests/game.test.js     # rules, word lists, plain-JavaScript check (this is what the build runs)
 node tests/e2e.js           # plays whole games in a real Chrome at TV size and checks every screen fits
                             # (needs the Playwright module and Chrome; set CHROME=/path/to/chrome)
-python3 tools/make-art.py   # redraws the app icon and TV banner (needs Pillow)
+node tools/make-art.js      # redraws the app icon and TV banner from the logo (needs Playwright and Chrome)
+python3 tools/make-fonts.py # rebuilds fonts.css from the Montserrat font file (needs fontTools)
 ```
 
 ## Building the APK yourself
@@ -89,9 +97,13 @@ python3 tools/make-art.py   # redraws the app icon and TV banner (needs Pillow)
 Needs JDK 17 and the Android SDK (platform 35): `./gradlew assembleRelease`. The APK lands in
 `app/build/outputs/apk/release/`.
 
+## Credits
+
+The font is [Montserrat](https://github.com/JulietaUla/Montserrat) (copyright The Montserrat Project Authors), used under the SIL Open Font
+License 1.1 (`licenses/OFL-Montserrat.txt`).
+
 ## Ideas for later
 
 - Show the word on the describer's phone instead of the TV, so nobody has to turn away
-- Updating from inside the app (needs the permanent signing key above first, and internet access for the app)
 - A "last word" grace period when the timer ends
 - A choice of skip rules (limited skips, or skipping costs a point)

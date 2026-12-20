@@ -55,7 +55,8 @@ const dbg = (page) => page.evaluate(() => {
 });
 const press = async (page, key) => { await page.keyboard.press(key); await sleep(20); };
 const rnd = (page, v) => page.evaluate((x) => { window.__rnd = x; }, v);
-const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, name + '.png') });
+// waits for the screen's little entrance animations (about 0.5 s) to finish so the picture shows the real look
+const shot = async (page, name) => { await sleep(550); await page.screenshot({ path: path.join(SHOTS, name + '.png') }); };
 const scene = async (page) => (await dbg(page)).scene;
 const waitScene = (page, name, ms) => until(async () => (await scene(page)) === name, 'scene ' + name, ms);
 
@@ -190,7 +191,7 @@ const labelUnderPointer = (page) => page.evaluate(() => {
 
     await press(page, 'Enter');
     await waitScene(page, 'count');
-    await shot(page, '10-countdown'); await layout(page, 'countdown');
+    await page.screenshot({ path: path.join(SHOTS, '10-countdown.png') }); await layout(page, 'countdown');   // no wait: the countdown is short
     await waitScene(page, 'turn');
     d = await dbg(page);
     ok(RAW.adult.object.split('|').indexOf(d.data.word) >= 0, 'the word comes from the Object list: ' + d.data.word);
@@ -570,6 +571,83 @@ const labelUnderPointer = (page) => page.evaluate(() => {
     const a = await play();
     const b = await play();
     ok(a.every((w) => b.indexOf(w) < 0), 'a new game does not repeat words used in the last one');
+    ok(page.errors.length === 0, 'no errors: ' + page.errors.join('; '));
+    await page.context().close();
+  }
+
+  // ================================================================ in-app updates (a pretend Android bridge)
+  {
+    // Updater.java is only on the TV, so here a small fake "WaffleNative" plays its part and calls back like the real one.
+    const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+    await page.addInitScript(() => {
+      window.__calls = [];
+      const say = (o, ms) => setTimeout(() => window.wo.onUpdate(o), ms || 30);
+      window.WaffleNative = {
+        version: () => JSON.stringify({ name: '1.0.2', code: 2 }),
+        check: () => { window.__calls.push('check'); say({ state: 'checking' }); say({ state: 'available', version: '1.0.9', notes: '- A brand new look\n- Many more words\n- Updates inside the app', size: 3200000 }, 120); },
+        download: () => { window.__calls.push('download'); say({ state: 'downloading', pct: 0 }); say({ state: 'downloading', pct: 40 }, 90); say({ state: 'ready' }, 200); },
+        install: () => { window.__calls.push('install'); say({ state: 'installing' }); }
+      };
+    });
+    await page.goto(URL);
+    await until(() => page.evaluate(() => !!window.wo), 'page ready');
+    const calls = () => page.evaluate(() => window.__calls.slice());
+    const text = () => page.evaluate(() => document.querySelector('#app').innerText);
+
+    ok((await page.$$('.mbtn')).length === 3, 'menu shows Play, How to play and Updates when the TV app can update');
+    ok(/v1\.0\.2/.test(await text()), 'the Updates row shows the installed version');
+    await shot(page, '40-menu-updates'); await layout(page, 'menu with updates row');
+
+    await press(page, 'ArrowDown'); await press(page, 'ArrowDown'); await press(page, 'Enter');
+    await waitScene(page, 'update');
+    await until(async () => /Update available/.test(await text()), 'an update to be offered');
+    ok((await calls()).join() === 'check', 'opening Updates asks the app to check once');
+    ok(/1\.0\.9/.test(await text()) && /brand new look/.test(await text()), 'the new version and what is new are shown');
+    await shot(page, '41-update-available'); await layout(page, 'update available');
+
+    await press(page, 'Enter');
+    await until(async () => /Downloading/.test(await text()), 'download to start');
+    await shot(page, '42-update-downloading'); await layout(page, 'update downloading');
+    await until(async () => /Ready to install/.test(await text()), 'download to finish');
+    ok((await calls()).join() === 'check,download', 'OK on the update starts the download');
+    await shot(page, '43-update-ready'); await layout(page, 'update ready');
+
+    await press(page, 'Enter');
+    await until(async () => (await calls()).indexOf('install') >= 0, 'install to be requested');
+    await until(async () => /Installing/.test(await text()), 'the installing message');
+    ok(true, 'while Android installs, the screen says so');
+
+    // the other states the app can report
+    await page.evaluate(() => window.wo.onUpdate({ state: 'permission' }));
+    await until(async () => /One quick setting/.test(await text()), 'permission message');
+    await shot(page, '44-update-permission'); await layout(page, 'update permission step');
+    await page.evaluate(() => window.wo.onUpdate({ state: 'error', message: 'No internet connection' }));
+    await until(async () => /Couldn.t update/.test(await text()) && /No internet/.test(await text()), 'error message');
+    await shot(page, '45-update-error'); await layout(page, 'update error');
+    await page.evaluate(() => window.wo.onUpdate({ state: 'none' }));
+    await until(async () => /up to date/.test(await text()), 'up to date message');
+    await shot(page, '46-update-uptodate'); await layout(page, 'update up to date');
+    await page.evaluate(() => window.wo.onUpdate({ state: 'sideways' }));
+    await page.evaluate(() => window.wo.onUpdate(null));
+    ok(/up to date/.test(await text()), 'nonsense from the bridge is ignored');
+
+    await press(page, 'Escape');
+    await waitScene(page, 'menu');
+    ok((await dbg(page)).data.f === 2, 'BACK from Updates returns to the Updates row of the menu');
+    ok(errors.length === 0, 'no errors: ' + errors.join('; '));
+    await ctx.close();
+  }
+
+  // a desktop browser has no bridge: no Updates row at all
+  {
+    const page = await open(browser);
+    ok((await page.$$('.mbtn')).length === 2, 'without the TV app, the menu has only Play and How to play');
+    await press(page, 'ArrowDown'); await press(page, 'ArrowDown');
+    ok((await dbg(page)).data.f === 1, 'the focus stops at How to play');
     ok(page.errors.length === 0, 'no errors: ' + page.errors.join('; '));
     await page.context().close();
   }

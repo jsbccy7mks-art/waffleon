@@ -236,13 +236,52 @@ test('the tune is a sensible speed and the ticks speed up at the end', () => {
 
 // ------------------------------------------------------------------ old TVs
 test('the game code is plain old JavaScript, so older TV web views can run it', () => {
-  ['game.js', 'music.js', 'ui.js', 'words.js'].forEach((f) => {
+  ['game.js', 'music.js', 'icons.js', 'ui.js', 'words.js'].forEach((f) => {
     const src = fs.readFileSync(path.join(web, f), 'utf8').replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
     assert.ok(!/=>/.test(src), f + ' uses an arrow function');
     assert.ok(!/^\s*(let|const|class)\s/m.test(src), f + ' uses let, const or class');
     assert.ok(!/`/.test(src), f + ' uses a template string');
     assert.ok(!/\?\.[a-zA-Z_]|\?\?/.test(src.replace(/'[^']*'|"[^"]*"/g, '')), f + ' uses ?. or ??');
   });
+});
+
+// ------------------------------------------------------------------ the look: icons, no emojis, bundled font
+const Icons = require(path.join(web, 'icons.js'));
+const read = (f) => fs.readFileSync(path.join(web, f), 'utf8');
+test('every icon the game asks for exists and is a proper SVG', () => {
+  const used = {};
+  G.CATS.forEach((c) => { used[c.icon] = 1; });
+  G.TEAMS.forEach((t) => { used[t.icon] = 1; });
+  // icons named in the screen code: ic('name'), KI('name'), ic("name")
+  const ui = read('ui.js');
+  let m;
+  const re = /\b(?:ic|KI)\('([a-zA-Z]+)'/g;
+  while ((m = re.exec(ui))) used[m[1]] = 1;
+  const re2 = /\bstep\(\d, '([a-zA-Z]+)'/g;
+  while ((m = re2.exec(ui))) used[m[1]] = 1;
+  Object.keys(used).forEach((n) => {
+    assert.ok(Icons.names.indexOf(n) >= 0, 'missing icon: ' + n);
+    const svg = Icons.svg(n);
+    assert.ok(/^<svg [^>]*viewBox="0 0 64 64"/.test(svg) && /<\/svg>$/.test(svg), n + ' is not a complete svg');
+    assert.ok(Icons.body(n).length > 40, n + ' is empty');
+  });
+  assert.ok(Object.keys(used).length >= 20, 'expected to find the icons the screens use, found ' + Object.keys(used).length);
+});
+test('no emojis or text symbols are left in the game (the icons draw everything)', () => {
+  ['game.js', 'ui.js', 'icons.js', 'index.html', 'style.css'].forEach((f) => {
+    const src = read(f);
+    assert.ok(!/[\uD83C-\uD83E][\uDC00-\uDFFF]/.test(src), f + ' has an emoji');
+    assert.ok(!/[\u2190-\u21FF\u23E9-\u23FF\u25A0-\u27BF\u2B00-\u2BFF]/.test(src), f + ' has a symbol character (arrow, tick, clock...)');
+  });
+});
+test('the font is bundled inside the app, so nothing is downloaded', () => {
+  const css = read('fonts.css');
+  assert.ok(/@font-face/.test(css) && /font-family:\s*'?Montserrat/.test(css), 'fonts.css should define Montserrat');
+  assert.ok(!/url\((?!['"]?data:)/.test(css), 'fonts.css should only use embedded data, no web addresses');
+  const html = read('index.html');
+  assert.ok(html.indexOf('fonts.css') < html.indexOf('style.css'), 'fonts.css should load before style.css');
+  assert.ok(html.indexOf('icons.js') < html.indexOf('ui.js'), 'icons.js must load before ui.js');
+  assert.ok(!/https?:\/\//.test(html + read('style.css')), 'the page must not load anything from the internet');
 });
 
 console.log('\n' + passed + ' passed' + (process.exitCode ? ', some FAILED' : ''));

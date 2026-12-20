@@ -5,20 +5,20 @@
 
   // The wedges of the spinner, in the order they appear going clockwise from the top.
   var CATS = [
-    { id: 'object', name: 'Object', emoji: '\uD83D\uDCE6', color: '#ffd23f', blurb: 'Things you can touch' },
-    { id: 'nature', name: 'Nature', emoji: '\uD83C\uDF33', color: '#3fcf6e', blurb: 'Animals, plants and weather' },
-    { id: 'action', name: 'Action', emoji: '\uD83C\uDFC3', color: '#3d8bff', blurb: 'Things people do' },
-    { id: 'sport', name: 'Sport & Hobbies', emoji: '\u26BD', color: '#ff7a3d', blurb: 'Sports, games and pastimes', wheel: ['SPORT &', 'HOBBIES'] },
-    { id: 'person', name: 'Person', emoji: '\uD83D\uDC64', color: '#e04fd0', blurb: 'Real and made-up people' },
-    { id: 'random', name: 'All Play', emoji: '\uD83C\uDFB2', color: '#19c3d6', blurb: 'Anything goes. Every team can guess!' }
+    { id: 'object', name: 'Object', icon: 'object', color: '#f2b544', blurb: 'Things you can touch' },
+    { id: 'nature', name: 'Nature', icon: 'nature', color: '#34b67c', blurb: 'Animals, plants and weather' },
+    { id: 'action', name: 'Action', icon: 'action', color: '#3c8df5', blurb: 'Things people do' },
+    { id: 'sport', name: 'Sport & Hobbies', icon: 'sport', color: '#f2733f', blurb: 'Sports, games and pastimes', wheel: ['SPORT &', 'HOBBIES'] },
+    { id: 'person', name: 'Person', icon: 'person', color: '#b35be0', blurb: 'Real and made-up people' },
+    { id: 'random', name: 'All Play', icon: 'allplay', color: '#22b8cf', blurb: 'Anything goes. Every team can guess!' }
   ];
   var WEDGE = 360 / CATS.length;
 
   var TEAMS = [
-    { name: 'Syrup Squad', emoji: '\uD83C\uDF6F', color: '#ff9f1c' },
-    { name: 'Berry Bunch', emoji: '\uD83C\uDF53', color: '#ff4f6d' },
-    { name: 'Grape Gang', emoji: '\uD83C\uDF47', color: '#a66bff' },
-    { name: 'Kiwi Crew', emoji: '\uD83E\uDD5D', color: '#4be08a' }
+    { name: 'Syrup Squad', icon: 'syrup', color: '#f4a62a' },
+    { name: 'Berry Bunch', icon: 'berry', color: '#f0486e' },
+    { name: 'Grape Gang', icon: 'grape', color: '#8e63f0' },
+    { name: 'Kiwi Crew', icon: 'kiwi', color: '#4ccb6e' }
   ];
 
   var PACKS = [
@@ -40,7 +40,7 @@
     for (var i = 0; i < cfg.teams; i++) {
       var t = TEAMS[i];
       teams.push({
-        name: t.name, emoji: t.emoji, color: t.color,
+        name: t.name, icon: t.icon, color: t.color,
         pos: 0,
         pack: (cfg.packs && cfg.packs[i]) || 'adult'
       });

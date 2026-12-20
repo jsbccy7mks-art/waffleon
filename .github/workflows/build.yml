@@ -12,11 +12,14 @@ on:
 permissions:
   contents: write
 
+# Builds run one at a time, so two of them can never both make a signing key.
+concurrency:
+  group: waffleon-build
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      WO_KEYSTORE_BASE64: ${{ secrets.WO_KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -40,17 +43,54 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Set up signing key (if you added one)
+      # Every build must be signed with the SAME key, or Android refuses to install it over the old app (and the
+      # in-app updater can't work). The key comes from, in this order:
+      #   1. your own secrets (WO_KEYSTORE_BASE64 and friends), if you set them: see the README;
+      #   2. the key this workflow made on its first run, kept in a hidden DRAFT release called "signing-key".
+      #      Drafts can only be seen by people who can push to the repo, so the key stays private.
+      - name: Set up the signing key
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SECRET_KEYSTORE: ${{ secrets.WO_KEYSTORE_BASE64 }}
+          SECRET_PASSWORD: ${{ secrets.WO_KEYSTORE_PASSWORD }}
+          SECRET_ALIAS: ${{ secrets.WO_KEY_ALIAS }}
+          SECRET_KEY_PASSWORD: ${{ secrets.WO_KEY_PASSWORD }}
         run: |
-          if [ -n "$WO_KEYSTORE_BASE64" ]; then
-            echo "$WO_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/waffleon.jks"
-            echo "WO_KEYSTORE=$RUNNER_TEMP/waffleon.jks" >> "$GITHUB_ENV"
-            echo "WO_KEYSTORE_PASSWORD=${{ secrets.WO_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
-            echo "WO_KEY_ALIAS=${{ secrets.WO_KEY_ALIAS }}" >> "$GITHUB_ENV"
-            echo "WO_KEY_PASSWORD=${{ secrets.WO_KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          set -euo pipefail
+          KS="$RUNNER_TEMP/waffleon.jks"
+          if [ -n "$SECRET_KEYSTORE" ]; then
+            echo "$SECRET_KEYSTORE" | base64 -d > "$KS"
+            PASS="$SECRET_PASSWORD"; ALIAS="$SECRET_ALIAS"; KEYPASS="$SECRET_KEY_PASSWORD"
+            echo "Signing with the key from your repository secrets."
           else
-            echo "No signing key set: building with the temporary debug key (see README, 'Updating without uninstalling')."
+            # The password only protects the file; the file itself is what is kept private.
+            PASS="waffleon-signing"; ALIAS="waffleon"; KEYPASS="waffleon-signing"
+            DRAFT_ID=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq '.[] | select(.draft == true and .tag_name == "signing-key") | .id' | sed -n 1p)
+            if [ -n "$DRAFT_ID" ]; then
+              ASSET_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" \
+                --jq '.assets[] | select(.name == "waffleon.jks") | .id' | sed -n 1p)
+              if [ -z "$ASSET_ID" ]; then
+                echo "::error::The draft release 'signing-key' exists but has no waffleon.jks. Delete that draft so a new key can be made (apps already installed will then need reinstalling once)."
+                exit 1
+              fi
+              gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" > "$KS"
+              echo "Signing with the permanent key kept in the hidden 'signing-key' draft release."
+            else
+              keytool -genkeypair -keystore "$KS" -storepass "$PASS" -keypass "$KEYPASS" -alias "$ALIAS" \
+                -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=Waffle On"
+              gh release create signing-key "$KS#waffleon.jks" --draft --target "$GITHUB_SHA" \
+                --title "Signing key (private: do not publish or delete)" \
+                --notes "The permanent key every Waffle On build is signed with. It is a draft so that only people who can push to this repo can see it. If it is deleted, a new key is made and installed apps must be reinstalled once."
+              echo "Made a new permanent signing key and stored it in a hidden draft release."
+            fi
           fi
+          keytool -list -keystore "$KS" -storepass "$PASS" | sed -n 1,8p
+          echo "WO_KEYSTORE=$KS" >> "$GITHUB_ENV"
+          echo "WO_KEYSTORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+          echo "WO_KEY_ALIAS=$ALIAS" >> "$GITHUB_ENV"
+          echo "WO_KEY_PASSWORD=$KEYPASS" >> "$GITHUB_ENV"
 
       - name: Build the APK
         shell: bash
@@ -86,3 +126,5 @@ jobs:
           name: Waffle On 1.0.${{ github.run_number }}
           files: WaffleOn.apk
           make_latest: true
+          # What the push said (the commit message): the app shows it as "what's new" when offering the update.
+          body: ${{ github.event.head_commit.message }}

@@ -53,3 +53,8 @@ android {
         abortOnError false
     }
 }
+
+dependencies {
+    // Only for FileProvider, which lets the installer read the downloaded update.
+    implementation 'androidx.core:core:1.13.1'
+}
