@@ -1,0 +1,55 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Set by the build workflow (-PwoVersionCode=.. -PwoVersionName=..); plain defaults for local builds.
+def woCode = Integer.parseInt((project.findProperty('woVersionCode') ?: '1').toString())
+def woName = (project.findProperty('woVersionName') ?: '1.0.0').toString()
+
+android {
+    namespace 'com.waffleon.tv'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.waffleon.tv'
+        minSdk 21
+        targetSdk 35
+        versionCode woCode
+        versionName woName
+    }
+
+    // Release builds are signed with a key you provide (see README). Without one, the build is
+    // signed with the standard debug key so it still installs.
+    signingConfigs {
+        release {
+            def ks = System.getenv('WO_KEYSTORE')
+            if (ks != null && new File(ks).exists()) {
+                storeFile new File(ks)
+                storePassword System.getenv('WO_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('WO_KEY_ALIAS')
+                keyPassword System.getenv('WO_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            if (System.getenv('WO_KEYSTORE') != null && new File(System.getenv('WO_KEYSTORE')).exists()) {
+                signingConfig signingConfigs.release
+            } else {
+                signingConfig signingConfigs.debug
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+    }
+}

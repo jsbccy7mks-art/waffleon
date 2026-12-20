@@ -1,0 +1,91 @@
+# Waffle On
+
+A team word-describing game for Android TV, in the style of the board game Articulate. Teams race along a
+waffle-grid board. On your turn you spin the wheel for a category, then describe as many words as you can before
+the timer runs out while your team shouts the answers. Every word moves your team one square. First team to the
+finish wins.
+
+This is an independent game with its own name and its own word lists. It is not affiliated with Articulate.
+
+## How to play
+
+1. **Spin the wheel.** It picks the category: Object, Nature, Action, World, Person, or **All Play**.
+2. **Pass the remote** to the describer. **Everyone else turns away from the TV**, because the word is shown on the screen.
+3. **Describe it.** Don't say the word or any part of it, don't spell it, no rhymes or "sounds like", no gestures.
+   **OK** = got it, **down** = skip (free, but you can't go back to it).
+4. When the buzzer goes, the results screen shows what you got and skipped. If someone cheated or a button was pressed
+   by mistake, change the score with **left/right** before carrying on.
+
+**All Play:** every team can shout answers. When the describer presses OK, they choose which team got it, and the
+timer pauses while they do.
+
+**Words:** two packs, grown-up and kids'. On the "pass the remote" screen press **left/right** to switch the pack for
+that team (it's remembered). A child's turn can use the kids' words while an adult team uses the grown-up ones.
+
+2 to 4 teams. The board is 20, 30 or 40 squares, and the turn timer is 30, 60 or 90 seconds.
+
+## Installing on the TV
+
+1. Push to `main`. GitHub Actions builds the APK and publishes it as a release (Actions tab, then Releases).
+2. On the TV, open **Downloader** and enter
+   `https://github.com/jsbccy7mks-art/waffleon/releases/latest/download/WaffleOn.apk`
+3. Install and open **Waffle On**. Nothing else is needed: no phones, no Wi-Fi, no accounts.
+
+### Updating without uninstalling
+
+Android only installs an update over an app if both are signed with the same key. Without a key of your own the build
+uses a temporary debug key that changes between builds, so you would have to uninstall first. To fix that once and for all:
+
+```
+tools/make-keystore.sh --set     # needs the GitHub CLI (gh) logged in; or run it without --set
+```
+
+It creates `waffleon-release.jks` (keep that file safe, never commit it) and stores the four signing secrets
+(`WO_KEYSTORE_BASE64`, `WO_KEYSTORE_PASSWORD`, `WO_KEY_ALIAS`, `WO_KEY_PASSWORD`) in the repository.
+Every later build is then signed with the same key.
+
+## How it works
+
+The app is a thin Android shell (`MainActivity.java`) that shows a web page in a WebView. The whole game is in
+`app/src/main/assets/web`:
+
+| File | What it does |
+| --- | --- |
+| `game.js` | The rules: teams, moving along the board, the wheel, and the word bank that never repeats a word |
+| `ui.js` | The screens, the remote control keys, sounds, and the timer |
+| `words.js` | The word lists |
+| `style.css` | How it looks (sized for a 1080p TV, scales to any size) |
+
+The remote's BACK button goes to the game first (`window.wo.onBack()`): it closes boxes, goes back a screen, or asks
+"Stop this game?", and only leaves the app from the main menu.
+
+Settings (teams, board length, timer, sound, each team's word pack) and which words have already been used are
+remembered on the TV, so a new game doesn't start with the same words.
+
+### Changing the words
+
+Edit `words.js`. Each category is one string with words separated by `|`. Keep every word unique within its pack and
+under about 30 letters. `node tests/game.test.js` checks the counts and finds duplicates.
+
+## Working on it without a TV
+
+Open `app/src/main/assets/web/index.html` in a desktop browser. Use the arrow keys, Enter (OK) and Escape (BACK).
+Add `?ts=0.1` to the address to make every timer about ten times faster.
+
+```
+node tests/game.test.js     # rules, word lists, plain-JavaScript check (this is what the build runs)
+node tests/e2e.js           # plays whole games in a real Chrome at TV size and checks every screen fits
+                            # (needs the Playwright module and Chrome; set CHROME=/path/to/chrome)
+python3 tools/make-art.py   # redraws the app icon and TV banner (needs Pillow)
+```
+
+## Building the APK yourself
+
+Needs JDK 17 and the Android SDK (platform 35): `./gradlew assembleRelease`. The APK lands in
+`app/build/outputs/apk/release/`.
+
+## Ideas for later
+
+- Show the word on the describer's phone instead of the TV, so nobody has to turn away
+- A "last word" grace period when the timer ends
+- A choice of skip rules (limited skips, or skipping costs a point)

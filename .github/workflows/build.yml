@@ -1,0 +1,88 @@
+name: Build APK
+
+# Every push to main: check the game, build the APK and publish it as a release.
+# Install on the TV with Downloader using the link that never changes:
+#   https://github.com/<you>/<repo>/releases/latest/download/WaffleOn.apk
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      WO_KEYSTORE_BASE64: ${{ secrets.WO_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check the game (rules, word lists, plain JavaScript)
+        run: |
+          node tests/game.test.js
+          for f in app/src/main/assets/web/*.js; do node --check "$f"; done
+
+      # GitHub's runners already have the Android SDK; the build only needs its licences accepted.
+      - name: Accept Android SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up signing key (if you added one)
+        run: |
+          if [ -n "$WO_KEYSTORE_BASE64" ]; then
+            echo "$WO_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/waffleon.jks"
+            echo "WO_KEYSTORE=$RUNNER_TEMP/waffleon.jks" >> "$GITHUB_ENV"
+            echo "WO_KEYSTORE_PASSWORD=${{ secrets.WO_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "WO_KEY_ALIAS=${{ secrets.WO_KEY_ALIAS }}" >> "$GITHUB_ENV"
+            echo "WO_KEY_PASSWORD=${{ secrets.WO_KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          else
+            echo "No signing key set: building with the temporary debug key (see README, 'Updating without uninstalling')."
+          fi
+
+      - name: Build the APK
+        shell: bash
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleRelease \
+            -PwoVersionCode=${{ github.run_number }} \
+            -PwoVersionName=1.0.${{ github.run_number }} 2>&1 | tee build.log
+          cp app/build/outputs/apk/release/app-release.apk WaffleOn.apk
+
+      # If the build fails, put the reason where it is easy to find (the run's annotations).
+      - name: Show why the build failed
+        if: failure()
+        shell: bash
+        run: |
+          {
+            grep -n "error:" build.log | head -20
+            awk '/\* Where:/{p=1} p' build.log | head -45
+          } > why.txt || true
+          [ -s why.txt ] || tail -n 40 build.log > why.txt
+          msg=$(sed -e 's/%/%25/g' -e 's/\r//g' why.txt | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Gradle build failed::${msg}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WaffleOn-apk
+          path: WaffleOn.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Waffle On 1.0.${{ github.run_number }}
+          files: WaffleOn.apk
+          make_latest: true

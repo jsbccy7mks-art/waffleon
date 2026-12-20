@@ -1,0 +1,432 @@
+// End-to-end test: plays the real game in a real (headless) Chrome at TV size, using the arrow keys, OK and BACK
+// just like the remote does. It checks the rules AND that every screen fits on the TV (nothing cut off or overlapping).
+//
+//   node tests/e2e.js              (screenshots go to /tmp/shots, or set SHOTS=folder)
+//   CHROME=/path/to/chrome node tests/e2e.js
+//
+// Needs the Playwright module and a Chrome. Not run by the build; the build runs tests/game.test.js.
+const path = require('path');
+const fs = require('fs');
+let pw;
+try { pw = require('playwright'); } catch (e) { pw = require('/opt/node22/lib/node_modules/playwright'); }
+
+const WEB = path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'web');
+const URL = 'file://' + path.join(WEB, 'index.html') + '?ts=0.05';
+const SHOTS = process.env.SHOTS || '/tmp/shots';
+const RAW = require(path.join(WEB, 'words.js'));
+fs.mkdirSync(SHOTS, { recursive: true });
+
+let failures = 0;
+function ok(cond, name) { console.log((cond ? 'PASS ' : 'FAIL ') + name); if (!cond) { failures++; process.exitCode = 1; } }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function until(fn, what, ms = 8000) {
+  const t0 = Date.now();
+  for (;;) {
+    let v;
+    try { v = await fn(); } catch (e) { v = false; }
+    if (v) return v;
+    if (Date.now() - t0 > ms) throw new Error('timed out waiting for ' + what);
+    await sleep(30);
+  }
+}
+
+async function open(browser) {
+  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  // lets a test decide what "random" gives (null = really random)
+  await page.addInitScript(() => {
+    window.__rnd = null;
+    const orig = Math.random;
+    Math.random = () => (window.__rnd !== null ? window.__rnd : orig());
+  });
+  await page.goto(URL);
+  await until(() => page.evaluate(() => !!window.wo), 'page ready');
+  page.errors = errors;
+  return page;
+}
+
+const dbg = (page) => page.evaluate(() => {
+  const d = window.wo._debug();
+  return { scene: d.scene, overlay: d.overlay, data: JSON.parse(JSON.stringify(d.data)), game: d.game && JSON.parse(JSON.stringify(d.game)), cfg: d.cfg };
+});
+const press = async (page, key) => { await page.keyboard.press(key); await sleep(20); };
+const rnd = (page, v) => page.evaluate((x) => { window.__rnd = x; }, v);
+const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, name + '.png') });
+const scene = async (page) => (await dbg(page)).scene;
+const waitScene = (page, name, ms) => until(async () => (await scene(page)) === name, 'scene ' + name, ms);
+
+// Anything cut off by the edge of the screen, or text sitting on top of the hint line at the bottom?
+async function layout(page, label) {
+  const problems = await page.evaluate(() => {
+    const out = [];
+    const W = innerWidth, H = innerHeight;
+    const name = (el) => el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ').join('.') : '') + ' "' + (el.textContent || '').slice(0, 24) + '"';
+    const hint = document.querySelector('#app .hint');
+    const hr = hint ? hint.getBoundingClientRect() : null;
+    document.querySelectorAll('#app *').forEach((el) => {
+      if (el.closest('.waffle') || el.closest('svg')) return;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      if (r.left < -14 || r.top < -14 || r.right > W + 14 || r.bottom > H + 14) out.push('off screen: ' + name(el));
+      if (hr && !el.closest('.hint')) {
+        const hasText = Array.prototype.some.call(el.childNodes, (n) => n.nodeType === 3 && n.textContent.trim());
+        if (hasText) {
+          const ox = Math.min(r.right, hr.right) - Math.max(r.left, hr.left);
+          const oy = Math.min(r.bottom, hr.bottom) - Math.max(r.top, hr.top);
+          if (ox > 4 && oy > 4) out.push('covers the hint line: ' + name(el));
+        }
+      }
+      if (el.scrollWidth > el.clientWidth + 4 && cs.overflow === 'visible' && el.children.length === 0 && cs.whiteSpace === 'nowrap') out.push('text too wide: ' + name(el));
+    });
+    return out;
+  });
+  ok(problems.length === 0, 'layout fits on screen: ' + label + (problems.length ? '  -> ' + problems.slice(0, 4).join(' | ') : ''));
+}
+
+async function startFromMenu(page) {
+  // menu -> Play -> setup (focus is already on "Let's go!") -> board
+  await press(page, 'Enter');
+  await waitScene(page, 'setup');
+  await press(page, 'Enter');
+  await waitScene(page, 'board');
+}
+
+// Which wedge label is closest to the pointer at the top of the wheel?
+const labelUnderPointer = (page) => page.evaluate(() => {
+  const box = document.querySelector('.wheelbox').getBoundingClientRect();
+  const px = box.left + box.width / 2, py = box.top + box.height * 0.06;
+  let best = -1, bd = 1e9;
+  document.querySelectorAll('.wl').forEach((el) => {
+    const r = el.getBoundingClientRect();
+    const d = Math.hypot(r.left + r.width / 2 - px, r.top + r.height / 2 - py);
+    if (d < bd) { bd = d; best = parseInt(el.getAttribute('data-c'), 10); }
+  });
+  return best;
+});
+
+(async () => {
+  const browser = await pw.chromium.launch({
+    executablePath: process.env.CHROME || '/usr/bin/google-chrome',
+    args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required']
+  });
+
+  // ================================================================ menu, how to play, setup
+  {
+    const page = await open(browser);
+    ok((await scene(page)) === 'menu', 'starts on the menu');
+    await shot(page, '01-menu'); await layout(page, 'menu');
+    await press(page, 'ArrowDown'); await press(page, 'Enter');
+    ok((await scene(page)) === 'how', 'How to play opens');
+    await shot(page, '02-how'); await layout(page, 'how to play');
+    await press(page, 'Escape');
+    ok((await scene(page)) === 'menu', 'BACK from How to play returns to the menu');
+    await press(page, 'ArrowUp'); await press(page, 'Enter');
+    ok((await scene(page)) === 'setup' && (await dbg(page)).data.f === 4, 'Play opens setup with "Let\'s go" focused');
+    await shot(page, '03-setup'); await layout(page, 'setup');
+    // change settings with the arrow keys
+    await press(page, 'ArrowUp');                       // Sound row
+    await press(page, 'ArrowRight');                    // sound off
+    await press(page, 'ArrowUp'); await press(page, 'ArrowRight'); // timer 90
+    await press(page, 'ArrowUp'); await press(page, 'ArrowLeft');  // board 20
+    await press(page, 'ArrowUp'); await press(page, 'ArrowRight'); await press(page, 'ArrowRight'); // 4 teams
+    let d = await dbg(page);
+    ok(d.cfg.teams === 4 && d.cfg.track === 20 && d.cfg.secs === 90 && d.cfg.sound === false, 'arrow keys change every setting');
+    await shot(page, '04-setup-4-teams'); await layout(page, 'setup with 4 teams');
+    await press(page, 'ArrowLeft'); await press(page, 'ArrowLeft'); await press(page, 'ArrowLeft'); // wraps round
+    d = await dbg(page);
+    ok(d.cfg.teams >= 2 && d.cfg.teams <= 4, 'teams stays between 2 and 4 when wrapping');
+    // settings are remembered after a reload
+    await page.reload();
+    await until(() => page.evaluate(() => !!window.wo), 'reload');
+    d = await dbg(page);
+    ok(d.cfg.track === 20 && d.cfg.secs === 90 && d.cfg.sound === false, 'settings are remembered after a restart');
+    await press(page, 'Escape');
+    ok((await scene(page)) === 'menu', 'BACK from setup returns to the menu');
+    ok((await page.evaluate(() => window.wo.onBack())) === false, 'BACK on the menu is not handled, so the app closes');
+    await page.click('.mbtn.go');
+    ok((await scene(page)) === 'setup', 'clicking or tapping Play works too');
+    ok(page.errors.length === 0, 'no errors in menus: ' + page.errors.join('; '));
+    await page.context().close();
+  }
+
+  // ================================================================ a normal turn, start to finish
+  {
+    const page = await open(browser);
+    await startFromMenu(page);
+    let d = await dbg(page);
+    ok(d.game.teams.length === 2 && d.game.track === 30 && d.game.secs === 60, 'default game: 2 teams, 30 squares, 60 seconds');
+    await shot(page, '05-board-start'); await layout(page, 'board at the start');
+
+    await rnd(page, 0.05);                      // the wheel will pick wedge 0 (Object)
+    await press(page, 'Enter');
+    await waitScene(page, 'spin');
+    await shot(page, '06-spin-ready'); await layout(page, 'spin screen');
+    await press(page, 'Enter');                 // spin
+    await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
+    d = await dbg(page);
+    ok(d.data.cat === 0, 'wheel picks the category it was told to');
+    ok((await labelUnderPointer(page)) === 0, 'the wedge under the pointer matches the chosen category');
+    await shot(page, '07-spin-landed'); await layout(page, 'spin result');
+
+    await press(page, 'Enter');
+    await waitScene(page, 'cover');
+    await shot(page, '08-cover'); await layout(page, 'pass the remote');
+    await press(page, 'ArrowRight');
+    d = await dbg(page);
+    ok(d.game.teams[0].pack === 'kids' && d.cfg.packs[0] === 'kids', 'LEFT/RIGHT switches to the kids words');
+    await shot(page, '09-cover-kids'); await layout(page, 'pass the remote (kids words)');
+    await press(page, 'ArrowLeft');
+    d = await dbg(page);
+    ok(d.game.teams[0].pack === 'adult', '...and back to grown-up words');
+
+    await press(page, 'Enter');
+    await waitScene(page, 'count');
+    await shot(page, '10-countdown'); await layout(page, 'countdown');
+    await waitScene(page, 'turn');
+    d = await dbg(page);
+    ok(RAW.adult.object.split('|').indexOf(d.data.word) >= 0, 'the word comes from the Object list: ' + d.data.word);
+    await shot(page, '11-turn'); await layout(page, 'describing turn');
+
+    // got three words and skip two
+    const words = [d.data.word];
+    for (let i = 0; i < 3; i++) { await press(page, 'Enter'); words.push((await dbg(page)).data.word); }
+    for (let i = 0; i < 2; i++) { await press(page, 'ArrowDown'); words.push((await dbg(page)).data.word); }
+    d = await dbg(page);
+    ok(d.data.got.length === 3 && d.data.skipped.length === 2, 'OK counts a word, DOWN skips one');
+    ok(new Set(words).size === words.length, 'no word repeated within the turn');
+    ok(d.data.got[0] === words[0] && d.data.skipped[0] === words[3], 'the right words are recorded as got and skipped');
+    await shot(page, '12-turn-after-words');
+
+    // BACK pauses the timer and asks about stopping
+    await press(page, 'Escape');
+    d = await dbg(page);
+    ok(d.overlay === true, 'BACK during a turn asks "Stop this game?"');
+    const left1 = (await dbg(page)).data.left;
+    await sleep(500);
+    const left2 = (await dbg(page)).data.left;
+    ok(Math.abs(left1 - left2) < 0.01, 'the timer is paused while that box is open');
+    await shot(page, '13-quit-box');
+    await press(page, 'Escape');
+    ok((await dbg(page)).overlay === false, 'BACK again keeps playing');
+    await sleep(200);
+    ok((await dbg(page)).data.left < left2, 'and the timer runs again');
+
+    // run out the clock
+    await waitScene(page, 'result', 10000);
+    d = await dbg(page);
+    ok(d.data.pts === 3 && d.data.max === 5, 'results show 3 words got, 5 words seen');
+    await shot(page, '14-result'); await layout(page, 'results');
+    await press(page, 'ArrowRight'); await press(page, 'ArrowRight'); await press(page, 'ArrowRight');
+    ok((await dbg(page)).data.pts === 5, 'the score can be raised up to the words seen but no further');
+    await press(page, 'ArrowLeft'); await press(page, 'ArrowLeft'); await press(page, 'ArrowLeft'); await press(page, 'ArrowLeft');
+    await press(page, 'ArrowLeft'); await press(page, 'ArrowLeft'); await press(page, 'ArrowLeft');
+    ok((await dbg(page)).data.pts === 0, 'and lowered to 0 but not below');
+    await press(page, 'ArrowRight'); await press(page, 'ArrowRight');
+    await press(page, 'Enter');
+    await waitScene(page, 'board');
+    await until(async () => (await dbg(page)).data.ready === true, 'tokens to finish moving');
+    d = await dbg(page);
+    ok(d.game.teams[0].pos === 2 && d.game.teams[1].pos === 0 && d.game.turn === 1, 'team 1 moved 2 squares and it is team 2\'s turn');
+    await sleep(350);                         // the token slides along; let it settle
+    const tok = await page.evaluate(() => { const r = document.getElementById('tok0').getBoundingClientRect(); const s = [...document.querySelectorAll('.sq')][2].getBoundingClientRect(); return [r.left - s.left, r.top - s.top]; });
+    ok(Math.abs(tok[0]) < 80 && Math.abs(tok[1]) < 80, 'the token is drawn on square 2');
+    await shot(page, '15-board-after-turn'); await layout(page, 'board after a turn');
+    ok(page.errors.length === 0, 'no errors in a normal turn: ' + page.errors.join('; '));
+    await page.context().close();
+  }
+
+  // ================================================================ All Play (the "Random" wedge)
+  {
+    const page = await open(browser);
+    await startFromMenu(page);
+    await rnd(page, 0.99);                      // wedge 5: All Play
+    await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
+    await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
+    ok((await dbg(page)).data.cat === 5 && (await labelUnderPointer(page)) === 5, 'wheel lands on All Play');
+    await press(page, 'Enter'); await waitScene(page, 'cover');
+    await shot(page, '16-cover-allplay'); await layout(page, 'pass the remote (All Play)');
+    await press(page, 'Enter'); await waitScene(page, 'turn');
+    await rnd(page, null);
+    let d = await dbg(page);
+    ok(!!d.data.word, 'All Play has a word: ' + d.data.word);
+    await press(page, 'Enter');                 // someone got it -> who?
+    d = await dbg(page);
+    ok(d.data.pick && d.data.pick.sel === 0, 'OK in All Play asks who got it (describing team first)');
+    await shot(page, '17-picker'); await layout(page, 'who got it');
+    const before = d.data.left;
+    await sleep(400);
+    ok(Math.abs((await dbg(page)).data.left - before) < 0.01, 'the timer pauses while choosing');
+    await press(page, 'ArrowRight');
+    ok((await dbg(page)).data.pick.sel === 1, 'RIGHT picks the other team');
+    await press(page, 'Enter');
+    d = await dbg(page);
+    ok(d.data.got.length === 1 && d.data.events[0] === 1 && !d.data.pick, 'the other team gets the point');
+    // cancel with BACK: nothing counted
+    await press(page, 'Enter'); await press(page, 'Escape');
+    d = await dbg(page);
+    ok(!d.data.pick && d.data.got.length === 1 && d.overlay === false, 'BACK in the picker cancels without counting');
+    await press(page, 'Enter'); await press(page, 'Enter');     // describing team gets one
+    await waitScene(page, 'result', 10000);
+    await shot(page, '18-result-allplay'); await layout(page, 'All Play results');
+    d = await dbg(page);
+    await press(page, 'Enter'); await waitScene(page, 'board');
+    await until(async () => (await dbg(page)).data.ready === true, 'tokens to finish moving');
+    d = await dbg(page);
+    ok(d.game.teams[0].pos === 1 && d.game.teams[1].pos === 1, 'each team moved by the words it was given');
+    ok(page.errors.length === 0, 'no errors in All Play: ' + page.errors.join('; '));
+    await page.context().close();
+  }
+
+  // ================================================================ winning, and starting again
+  {
+    const page = await open(browser);
+    await startFromMenu(page);
+    await page.evaluate(() => { window.wo._debug().game.teams[0].pos = 29; });   // one square from the end of 30
+    await rnd(page, 0.45);                      // wedge 2: Action
+    await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
+    await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
+    await press(page, 'Enter'); await waitScene(page, 'cover'); await press(page, 'Enter'); await waitScene(page, 'turn');
+    await press(page, 'Enter'); await press(page, 'Enter');
+    await waitScene(page, 'result', 10000);
+    await press(page, 'Enter');
+    await waitScene(page, 'winner', 8000);
+    const d = await dbg(page);
+    ok(d.game.winner === 0 && d.game.teams[0].pos === 30, 'reaching the end wins and stops on the last square');
+    await sleep(300);
+    await shot(page, '19-winner'); await layout(page, 'winner');
+    ok((await page.evaluate(() => document.querySelectorAll('#fx i').length)) > 0, 'confetti is flying');
+    await press(page, 'Enter');                  // Play again
+    await waitScene(page, 'board');
+    const d2 = await dbg(page);
+    ok(d2.game.winner === -1 && d2.game.teams.every((t) => t.pos === 0) && d2.game.turn === 0, 'Play again starts a fresh game');
+    ok((await page.evaluate(() => document.querySelectorAll('#fx i').length)) === 0, 'confetti is cleared');
+    // a turn with no words, then team 2 wins and BACK on the winner screen goes to the menu
+    await page.evaluate(() => { window.wo._debug().game.teams[1].pos = 29; });
+    await rnd(page, 0.45);
+    await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
+    await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
+    await press(page, 'Enter'); await waitScene(page, 'cover'); await press(page, 'Enter'); await waitScene(page, 'turn');
+    await page.evaluate(() => { window.wo._debug().data.left = 0.01; });     // end the turn at once with no words
+    await waitScene(page, 'result', 8000);
+    await press(page, 'Enter'); await waitScene(page, 'board');
+    await until(async () => (await dbg(page)).data.ready === true, 'board ready');
+    const d3 = await dbg(page);
+    ok(d3.game.turn === 1 && d3.game.winner === -1, 'a turn with no words changes nothing and passes to the next team');
+    await rnd(page, 0.05);
+    await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
+    await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
+    await press(page, 'Enter'); await waitScene(page, 'cover'); await press(page, 'Enter'); await waitScene(page, 'turn');
+    await press(page, 'Enter');
+    await waitScene(page, 'result', 10000);
+    await press(page, 'Enter');
+    await waitScene(page, 'winner', 8000);
+    ok((await dbg(page)).game.winner === 1, 'the second team can win too');
+    await press(page, 'Escape');
+    ok((await scene(page)) === 'menu', 'BACK on the winner screen goes to the menu');
+    ok((await page.evaluate(() => document.querySelectorAll('#fx i').length)) === 0, 'and the confetti stops');
+    ok(page.errors.length === 0, 'no errors in a win: ' + page.errors.join('; '));
+    await page.context().close();
+  }
+
+  // ================================================================ the wheel is honest for every wedge, and BACK works everywhere
+  {
+    const page = await open(browser);
+    await startFromMenu(page);
+    for (let i = 0; i < 6; i++) {
+      await rnd(page, (i + 0.5) / 6);
+      await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
+      await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
+      const cat = (await dbg(page)).data.cat;
+      const seen = await labelUnderPointer(page);
+      ok(cat === i && seen === i, 'wedge ' + i + ' chosen and shown under the pointer (chosen ' + cat + ', shown ' + seen + ')');
+      if (i === 5) { await shot(page, '20-spin-allplay-result'); await layout(page, 'spin result (All Play)'); }
+      // BACK -> stop the game box -> OK to leave
+      await press(page, 'Escape');
+      ok((await dbg(page)).overlay === true, 'BACK on the wheel asks to stop');
+      await shot(page, i === 0 ? '21-quit' : '99-tmp');
+      await press(page, 'Enter');
+      await waitScene(page, 'menu');
+      await press(page, 'Enter'); await waitScene(page, 'setup'); await press(page, 'Enter'); await waitScene(page, 'board');
+    }
+    ok(page.errors.length === 0, 'no errors on the wheel: ' + page.errors.join('; '));
+    await page.context().close();
+  }
+
+  // ================================================================ long words, 4 teams, every category fits
+  {
+    const page = await open(browser);
+    await page.evaluate(() => { localStorage.setItem('wo_cfg', JSON.stringify({ teams: 4, track: 40, secs: 30, sound: false, packs: ['adult', 'kids', 'adult', 'kids'] })); });
+    await page.reload(); await until(() => page.evaluate(() => !!window.wo), 'reload');
+    await startFromMenu(page);
+    let d = await dbg(page);
+    ok(d.game.teams.length === 4 && d.game.track === 40 && d.game.teams[1].pack === 'kids', '4 teams, long board, saved packs');
+    await shot(page, '22-board-4-teams'); await layout(page, 'board with 4 teams and 40 squares');
+    // move the teams around to check crowding
+    await page.evaluate(() => { const g = window.wo._debug().game; g.teams[0].pos = 7; g.teams[1].pos = 7; g.teams[2].pos = 7; g.teams[3].pos = 39; const sh = window.wo._debug().data.shown; sh[0] = 7; sh[1] = 7; sh[2] = 7; sh[3] = 39; window.wo._render(); });
+    await shot(page, '23-board-crowded'); await layout(page, 'board crowded');
+    await rnd(page, 0.05);
+    await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
+    await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
+    await press(page, 'Enter'); await waitScene(page, 'cover'); await press(page, 'Enter'); await waitScene(page, 'count'); await waitScene(page, 'turn');
+    const longest = (pack) => {
+      let best = '';
+      Object.keys(RAW[pack]).forEach((c) => RAW[pack][c].split('|').forEach((w) => { if (w.length > best.length) best = w; }));
+      return best;
+    };
+    for (const w of [longest('adult'), 'Wellington boot', 'Toaster', 'Leaning Tower of Pisa', 'Decorating a Christmas tree']) {
+      await page.evaluate((word) => { window.wo._debug().data.word = word; window.wo._render(); }, w);
+      const fit = await page.evaluate(() => {
+        const r = document.getElementById('word').getBoundingClientRect();
+        const wrap = document.querySelector('.wordwrap').getBoundingClientRect();
+        return { w: r.width, h: r.height, inside: r.left >= wrap.left - 2 && r.right <= wrap.right + 2 && r.top >= wrap.top - 2 && r.bottom <= wrap.bottom + 2 };
+      });
+      ok(fit.inside, 'the word "' + w + '" fits its box (' + Math.round(fit.w) + ' x ' + Math.round(fit.h) + ')');
+      await layout(page, 'turn with "' + w + '"');
+      if (w === longest('adult')) await shot(page, '24-turn-longest-word');
+    }
+    // lots of words on the results screen
+    await page.evaluate(() => {
+      const d = window.wo._debug().data;
+      d.got = []; d.skipped = [];
+      for (let i = 0; i < 30; i++) d.got.push('Decorating a Christmas tree');
+      for (let i = 0; i < 20; i++) d.skipped.push('Leaning Tower of Pisa');
+      d.left = 0.05;
+    });
+    await waitScene(page, 'result', 8000);
+    await page.evaluate(() => { const d = window.wo._debug().data; d.pts = 30; d.max = 50; window.wo._render(); });
+    await shot(page, '25-result-many-words'); await layout(page, 'results with lots of words');
+    ok(page.errors.length === 0, 'no errors with long words: ' + page.errors.join('; '));
+    await page.context().close();
+  }
+
+  // ================================================================ words are not repeated from game to game
+  {
+    const page = await open(browser);
+    await startFromMenu(page);
+    const play = async () => {
+      await rnd(page, 0.05);
+      await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
+      await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
+      await press(page, 'Enter'); await waitScene(page, 'cover'); await press(page, 'Enter'); await waitScene(page, 'turn');
+      const got = [(await dbg(page)).data.word];
+      for (let i = 0; i < 10; i++) { await press(page, 'Enter'); got.push((await dbg(page)).data.word); }
+      await press(page, 'Escape'); await press(page, 'Enter'); await waitScene(page, 'menu');
+      await press(page, 'Enter'); await waitScene(page, 'setup'); await press(page, 'Enter'); await waitScene(page, 'board');
+      return got;
+    };
+    const a = await play();
+    const b = await play();
+    ok(a.every((w) => b.indexOf(w) < 0), 'a new game does not repeat words used in the last one');
+    ok(page.errors.length === 0, 'no errors: ' + page.errors.join('; '));
+    await page.context().close();
+  }
+
+  await browser.close();
+  console.log('\n' + (failures ? failures + ' check(s) FAILED' : 'all checks passed') + '  (screenshots in ' + SHOTS + ')');
+})().catch((e) => { console.log('FAIL test crashed: ' + e.stack); process.exit(1); });
