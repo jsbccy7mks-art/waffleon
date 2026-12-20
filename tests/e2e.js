@@ -55,6 +55,22 @@ const dbg = (page) => page.evaluate(() => {
 });
 const press = async (page, key) => { await page.keyboard.press(key); await sleep(20); };
 const rnd = (page, v) => page.evaluate((x) => { window.__rnd = x; }, v);
+// make the next wheel spin land on a category by its id (the wheel's order depends on the categories in play)
+const rndFor = (page, id) => page.evaluate((c) => {
+  const cats = window.wo._debug().cfg.cats === 'classic' ? ['object', 'world', 'action', 'nature', 'person', 'random'] : ['object', 'world', 'food', 'action', 'nature', 'person', 'sport', 'random', 'telly'];
+  window.__rnd = (cats.indexOf(c) + 0.5) / cats.length;
+  return cats.indexOf(c);
+}, id);
+// the plain game (no extra rules), so the basic flows below stay simple; extras are tested separately
+const plain = (page, extra) => page.evaluate((x) => {
+  const c = window.wo._debug().cfg;
+  c.spin = false; c.control = false; c.steal = false; c.players = 0; c.cats = 'all'; c.pick = 'wheel';
+  Object.keys(x || {}).forEach((k) => { c[k] = x[k]; });
+}, extra || null);
+const spinWheel = async (page) => {
+  await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
+  await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
+};
 // waits for the screen's little entrance animations (about 0.5 s) to finish so the picture shows the real look
 const shot = async (page, name) => { await sleep(550); await page.screenshot({ path: path.join(SHOTS, name + '.png') }); };
 const scene = async (page) => (await dbg(page)).scene;
@@ -128,10 +144,10 @@ const labelUnderPointer = (page) => page.evaluate(() => {
     await press(page, 'Escape');
     ok((await scene(page)) === 'menu', 'BACK from How to play returns to the menu');
     await press(page, 'ArrowUp'); await press(page, 'Enter');
-    ok((await scene(page)) === 'setup' && (await dbg(page)).data.f === 4, 'Play opens setup with "Let\'s go" focused');
+    ok((await scene(page)) === 'setup' && (await dbg(page)).data.f === 5, 'Play opens setup with "Let\'s go" focused');
     await shot(page, '03-setup'); await layout(page, 'setup');
     // change settings with the arrow keys
-    await press(page, 'ArrowUp');                       // Sound row
+    await press(page, 'ArrowUp'); await press(page, 'ArrowUp');   // past "More options" to the Sound row
     await press(page, 'ArrowRight');                    // effects only
     const mid = await dbg(page);
     ok(mid.cfg.sound === true && mid.cfg.music === false, 'Sound row: second choice is effects only');
@@ -162,9 +178,11 @@ const labelUnderPointer = (page) => page.evaluate(() => {
   // ================================================================ a normal turn, start to finish
   {
     const page = await open(browser);
+    await plain(page);
     await startFromMenu(page);
     let d = await dbg(page);
     ok(d.game.teams.length === 2 && d.game.track === 30 && d.game.secs === 60, 'default game: 2 teams, 30 squares, 60 seconds');
+    ok(d.game.cats.length === 9, 'the wheel has all nine categories');
     await shot(page, '05-board-start'); await layout(page, 'board at the start');
 
     await rnd(page, 0.05);                      // the wheel will pick wedge 0 (Object)
@@ -183,9 +201,12 @@ const labelUnderPointer = (page) => page.evaluate(() => {
     await shot(page, '08-cover'); await layout(page, 'pass the remote');
     await press(page, 'ArrowRight');
     d = await dbg(page);
-    ok(d.game.teams[0].pack === 'kids' && d.cfg.packs[0] === 'kids', 'LEFT/RIGHT switches to the kids words');
-    await shot(page, '09-cover-kids'); await layout(page, 'pass the remote (kids words)');
-    await press(page, 'ArrowLeft');
+    ok(d.game.teams[0].pack === 'brainy' && d.cfg.packs[0] === 'brainy', 'RIGHT switches to the Brainy words');
+    await shot(page, '09-cover-brainy'); await layout(page, 'pass the remote (Brainy words)');
+    await press(page, 'ArrowLeft'); await press(page, 'ArrowLeft');
+    d = await dbg(page);
+    ok(d.game.teams[0].pack === 'kids', 'LEFT twice goes to the kids words');
+    await press(page, 'ArrowRight');
     d = await dbg(page);
     ok(d.game.teams[0].pack === 'adult', '...and back to grown-up words');
 
@@ -248,11 +269,12 @@ const labelUnderPointer = (page) => page.evaluate(() => {
   // ================================================================ All Play (the "Random" wedge)
   {
     const page = await open(browser);
+    await plain(page);
     await startFromMenu(page);
-    await rnd(page, 0.99);                      // wedge 5: All Play
+    const ap = await rndFor(page, 'random');   // All Play
     await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
     await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
-    ok((await dbg(page)).data.cat === 5 && (await labelUnderPointer(page)) === 5, 'wheel lands on All Play');
+    ok((await dbg(page)).data.cat === ap && (await labelUnderPointer(page)) === ap, 'wheel lands on All Play');
     await press(page, 'Enter'); await waitScene(page, 'cover');
     await shot(page, '16-cover-allplay'); await layout(page, 'pass the remote (All Play)');
     await press(page, 'Enter'); await waitScene(page, 'turn');
@@ -290,9 +312,10 @@ const labelUnderPointer = (page) => page.evaluate(() => {
   // ================================================================ winning, and starting again
   {
     const page = await open(browser);
+    await plain(page);
     await startFromMenu(page);
     await page.evaluate(() => { window.wo._debug().game.teams[0].pos = 29; });   // one square from the end of 30
-    await rnd(page, 0.45);                      // wedge 2: Action
+    await rndFor(page, 'action');
     await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
     await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
     await press(page, 'Enter'); await waitScene(page, 'cover'); await press(page, 'Enter'); await waitScene(page, 'turn');
@@ -312,7 +335,7 @@ const labelUnderPointer = (page) => page.evaluate(() => {
     ok((await page.evaluate(() => document.querySelectorAll('#fx i').length)) === 0, 'confetti is cleared');
     // a turn with no words, then team 2 wins and BACK on the winner screen goes to the menu
     await page.evaluate(() => { window.wo._debug().game.teams[1].pos = 29; });
-    await rnd(page, 0.45);
+    await rndFor(page, 'action');
     await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
     await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
     await press(page, 'Enter'); await waitScene(page, 'cover'); await press(page, 'Enter'); await waitScene(page, 'turn');
@@ -322,7 +345,7 @@ const labelUnderPointer = (page) => page.evaluate(() => {
     await until(async () => (await dbg(page)).data.ready === true, 'board ready');
     const d3 = await dbg(page);
     ok(d3.game.turn === 1 && d3.game.winner === -1, 'a turn with no words changes nothing and passes to the next team');
-    await rnd(page, 0.05);
+    await rndFor(page, 'object');
     await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
     await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
     await press(page, 'Enter'); await waitScene(page, 'cover'); await press(page, 'Enter'); await waitScene(page, 'turn');
@@ -341,15 +364,17 @@ const labelUnderPointer = (page) => page.evaluate(() => {
   // ================================================================ the wheel is honest for every wedge, and BACK works everywhere
   {
     const page = await open(browser);
+    await plain(page);
     await startFromMenu(page);
-    for (let i = 0; i < 6; i++) {
-      await rnd(page, (i + 0.5) / 6);
+    for (let i = 0; i < 9; i++) {
+      await rnd(page, (i + 0.5) / 9);
       await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
       await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
       const cat = (await dbg(page)).data.cat;
       const seen = await labelUnderPointer(page);
       ok(cat === i && seen === i, 'wedge ' + i + ' chosen and shown under the pointer (chosen ' + cat + ', shown ' + seen + ')');
-      if (i === 5) { await shot(page, '20-spin-allplay-result'); await layout(page, 'spin result (All Play)'); }
+      if (i === 7) { await shot(page, '20-spin-allplay-result'); await layout(page, 'spin result (All Play)'); }
+      if (i === 5 || i === 8) await layout(page, 'spin result (wedge ' + i + ')');
       // BACK -> stop the game box -> OK to leave
       await press(page, 'Escape');
       ok((await dbg(page)).overlay === true, 'BACK on the wheel asks to stop');
@@ -357,6 +382,7 @@ const labelUnderPointer = (page) => page.evaluate(() => {
       await press(page, 'Enter');
       await waitScene(page, 'menu');
       await press(page, 'Enter'); await waitScene(page, 'setup'); await press(page, 'Enter'); await waitScene(page, 'board');
+      await plain(page);
     }
     ok(page.errors.length === 0, 'no errors on the wheel: ' + page.errors.join('; '));
     await page.context().close();
@@ -433,7 +459,10 @@ const labelUnderPointer = (page) => page.evaluate(() => {
         return { peak, rms: Math.sqrt(sum / (SR * (seconds - 2))), bad, minSec };
       }
       return {
-        tune: await render(38, 0.6, (c, o) => M.scheduleTune(c, o, 0.1, 128)),
+        tune: await render(38, 0.6, (c, o) => M.scheduleTune(c, o, 0.1, 128, 0)),
+        funk: await render(36, 0.6, (c, o) => M.scheduleTune(c, o, 0.1, 128, 1)),
+        disco: await render(34, 0.6, (c, o) => M.scheduleTune(c, o, 0.1, 128, 2)),
+        island: await render(41, 0.6, (c, o) => M.scheduleTune(c, o, 0.1, 128, 3)),
         slow: await render(12, 0.8, (c, o) => M.scheduleTicks(c, o, 0.1, 16, false)),
         fast: await render(12, 0.8, (c, o) => M.scheduleTicks(c, o, 0.1, 28, true))
       };
@@ -441,6 +470,11 @@ const labelUnderPointer = (page) => page.evaluate(() => {
     const f3 = (x) => x.toFixed(3);
     ok(stats.tune.bad === 0 && stats.tune.peak < 0.65 && stats.tune.rms > 0.02 && stats.tune.rms < 0.12 && stats.tune.minSec > 0.01,
       'the tune renders cleanly: peak ' + f3(stats.tune.peak) + ', average ' + f3(stats.tune.rms) + ', quietest second ' + f3(stats.tune.minSec));
+    ['funk', 'disco', 'island'].forEach((k) => {
+      const x = stats[k];
+      ok(x.bad === 0 && x.peak < 0.65 && x.rms > 0.02 && x.rms < 0.12 && x.minSec > 0.008,
+        'the ' + k + ' song renders cleanly: peak ' + f3(x.peak) + ', average ' + f3(x.rms) + ', quietest second ' + f3(x.minSec));
+    });
     ok(stats.slow.bad === 0 && stats.slow.peak < 0.5 && stats.slow.rms > 0.003 && stats.slow.minSec > 0.002,
       'the tick-tock beat renders and is soft: peak ' + f3(stats.slow.peak) + ', average ' + f3(stats.slow.rms));
     ok(stats.fast.bad === 0 && stats.fast.peak < 0.6 && stats.fast.rms > stats.slow.rms,
@@ -486,6 +520,7 @@ const labelUnderPointer = (page) => page.evaluate(() => {
     await page.evaluate(() => { window.wo._debug().data.left = 0.01; });
     await waitScene(page, 'result', 12000);
     ok((await music()).mode === 'tune', 'the tune is back on the results screen');
+    ok((await music()).song === 1, 'and it is a different song after the turn (song ' + (await music()).song + ')');
     ok(page.errors.length === 0, 'no errors with music on: ' + page.errors.join('; '));
     await page.context().close();
   }
@@ -495,7 +530,7 @@ const labelUnderPointer = (page) => page.evaluate(() => {
     const page = await open(browser);
     const music = () => page.evaluate(() => window.wo._music());
     await press(page, 'Enter'); await waitScene(page, 'setup');
-    await press(page, 'ArrowUp');                                  // up to the Sound row
+    await press(page, 'ArrowUp'); await press(page, 'ArrowUp');   // up past "More options" to the Sound row
     ok((await music()).enabled === true, 'music is on by default');
     await press(page, 'ArrowRight');
     ok((await music()).enabled === false && (await dbg(page)).cfg.sound === true, 'effects only: music stops, effects stay');
@@ -510,16 +545,17 @@ const labelUnderPointer = (page) => page.evaluate(() => {
     await page.context().close();
   }
 
-  // ================================================================ the Sport & Hobbies category (wedge 3)
+  // ================================================================ the Sport & Hobbies category
   {
     const page = await open(browser);
+    await plain(page);
     await startFromMenu(page);
-    await rnd(page, 0.58);                      // wedge 3
+    const sp = await rndFor(page, 'sport');
     await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
     await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
     let d = await dbg(page);
-    ok(d.data.cat === 3, 'wedge 3 is picked');
-    ok((await labelUnderPointer(page)) === 3, 'the Sport & Hobbies wedge is the one under the pointer');
+    ok(d.data.cat === sp, 'the Sport & Hobbies wedge is picked');
+    ok((await labelUnderPointer(page)) === sp, 'the Sport & Hobbies wedge is the one under the pointer');
     const cardText = await page.evaluate(() => document.querySelector('.result-card').textContent);
     ok(/Sport & Hobbies/.test(cardText) && !/World/.test(cardText), 'the result card says Sport & Hobbies: ' + cardText);
     await shot(page, '30-sport-landed'); await layout(page, 'spin result (Sport & Hobbies)');
@@ -541,12 +577,13 @@ const labelUnderPointer = (page) => page.evaluate(() => {
   // the kids' words for the same category
   {
     const page = await open(browser);
+    await plain(page);
     await startFromMenu(page);
-    await rnd(page, 0.58);
+    await rndFor(page, 'sport');
     await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
     await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
     await press(page, 'Enter'); await waitScene(page, 'cover');
-    await press(page, 'ArrowRight');
+    await press(page, 'ArrowLeft');
     await press(page, 'Enter'); await waitScene(page, 'turn');
     const d = await dbg(page);
     ok(RAW.kids.sport.split('|').indexOf(d.data.word) >= 0, 'kids pack: the word comes from the kids Sport & Hobbies list: ' + d.data.word);
@@ -649,6 +686,256 @@ const labelUnderPointer = (page) => page.evaluate(() => {
     await press(page, 'ArrowDown'); await press(page, 'ArrowDown');
     ok((await dbg(page)).data.f === 1, 'the focus stops at How to play');
     ok(page.errors.length === 0, 'no errors: ' + page.errors.join('; '));
+    await page.context().close();
+  }
+
+  // ================================================================ release 2: options, board squares, bonus, steal, Control, players
+  // plays one quick turn from the board: wheel -> cover -> turn, scores `words` words, runs the clock out, takes the result
+  const quickTurn = async (page, catId, words, opts) => {
+    opts = opts || {};
+    await rndFor(page, catId);
+    await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
+    await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
+    await press(page, 'Enter'); await waitScene(page, 'cover');
+    await press(page, 'Enter'); await waitScene(page, 'turn');
+    for (let i = 0; i < words; i++) await press(page, 'Enter');
+    await page.evaluate(() => { window.wo._debug().data.left = 0.01; });
+    if (opts.stop) return;
+    await waitScene(page, 'result', 12000);
+  };
+  const setCfg = (page, extra) => page.evaluate((x) => { const c = window.wo._debug().cfg; Object.keys(x).forEach((k) => { c[k] = x[k]; }); }, extra);
+
+  // the game options page
+  {
+    const page = await open(browser);
+    await press(page, 'Enter'); await waitScene(page, 'setup');
+    ok((await page.$$('.row')).length === 6, 'the first setup page has four settings plus More options and Let\'s go');
+    await shot(page, '50-setup-main'); await layout(page, 'setup (main page)');
+    await press(page, 'ArrowUp'); await press(page, 'Enter');
+    ok((await dbg(page)).data.page === 1, 'More options opens the second page');
+    ok((await page.$$('.row')).length === 7 && !!(await page.$('.sidenote')), 'the options page lists six options and a Done button, with a description card');
+    await shot(page, '51-setup-options'); await layout(page, 'game options (first row)');
+    await press(page, 'ArrowRight');
+    ok((await dbg(page)).cfg.cats === 'classic', 'Categories can be switched to the classic six');
+    const note1 = await page.evaluate(() => document.querySelector('.sidenote').textContent);
+    await press(page, 'ArrowDown');
+    const note2 = await page.evaluate(() => document.querySelector('.sidenote').textContent);
+    ok(note1 !== note2 && /spin the wheel|square/i.test(note2), 'the description card follows the focused option');
+    for (let i = 0; i < 5; i++) { await press(page, 'ArrowDown'); await layout(page, 'game options (row ' + (i + 2) + ')'); }
+    ok((await dbg(page)).data.f === 6, 'focus ends on the Done button');
+    await shot(page, '52-setup-options-done'); await layout(page, 'game options (Done)');
+    await press(page, 'Escape');
+    ok((await dbg(page)).data.page === 0 && (await dbg(page)).data.f === 4, 'BACK from the options page returns to More options');
+    await press(page, 'ArrowDown'); await press(page, 'Enter'); await waitScene(page, 'board');
+    ok((await dbg(page)).game.cats.length === 6, 'the game uses the six classic categories');
+    ok((await page.$$('.sq.spin')).length > 0, 'spin squares are drawn on the board');
+    await shot(page, '53-board-spin-squares'); await layout(page, 'board with spin squares');
+    await press(page, 'Enter'); await waitScene(page, 'spin');
+    ok((await page.$$('.wl')).length === 6, 'the wheel has six wedges');
+    await shot(page, '54-wheel-six'); await layout(page, 'classic wheel');
+    ok(page.errors.length === 0, 'no errors on the options page: ' + page.errors.join('; '));
+    await page.context().close();
+  }
+
+  // the category comes from the board square
+  {
+    const page = await open(browser);
+    await setCfg(page, { pick: 'square', spin: false, control: false });
+    await startFromMenu(page);
+    ok((await page.$$('.sq.cat')).length > 10, 'the board squares are coloured by category');
+    await shot(page, '55-board-squares'); await layout(page, 'board with category squares');
+    await press(page, 'Enter'); await waitScene(page, 'cover');
+    let d = await dbg(page);
+    ok(d.data.fromSquare === true && d.data.cat >= 0, 'with square mode there is no wheel: the cover opens straight away');
+    const want = await page.evaluate(() => { const g = window.wo._debug().game; return window.WaffleGame.catAt(g, g.teams[g.turn].pos); });
+    ok(d.data.cat === want, 'the category is the one on the team\'s own square');
+    await shot(page, '56-cover-from-square'); await layout(page, 'cover from a square');
+    await press(page, 'Enter'); await waitScene(page, 'turn');
+    ok((await dbg(page)).data.cat === want, 'and the turn plays that category');
+    ok(page.errors.length === 0, 'no errors in square mode: ' + page.errors.join('; '));
+    await page.context().close();
+  }
+
+  // a spin square: forward bonus
+  {
+    const page = await open(browser);
+    await plain(page, { spin: true });
+    await startFromMenu(page);
+    await page.evaluate(() => { window.wo._debug().game.teams[0].pos = 4; });
+    await quickTurn(page, 'action', 1);
+    await press(page, 'Enter'); await waitScene(page, 'board');
+    ok((await dbg(page)).game.teams[0].pos === 5, 'one word moves the team onto square 5');
+    await waitScene(page, 'bonus', 8000);
+    await shot(page, '57-bonus-ready'); await layout(page, 'bonus spin (ready)');
+    await rnd(page, 0.1);                                    // "Forward 2"
+    await press(page, 'Enter');
+    await until(async () => (await dbg(page)).data.phase === 'landed', 'bonus spin to land');
+    ok((await dbg(page)).data.b === 0 && /jump forward 2/.test(await page.evaluate(() => document.querySelector('.bmsg').textContent)), 'the bonus says jump forward 2');
+    await shot(page, '58-bonus-forward'); await layout(page, 'bonus spin (forward)');
+    await press(page, 'Enter'); await waitScene(page, 'board');
+    await until(async () => (await dbg(page)).data.ready === true, 'tokens to move');
+    ok((await dbg(page)).game.teams[0].pos === 7, 'the bonus moved the team 2 squares forward');
+    ok(page.errors.length === 0, 'no errors on a bonus: ' + page.errors.join('; '));
+    await page.context().close();
+  }
+
+  // a spin square: send a rival back (three teams, so the player chooses)
+  {
+    const page = await open(browser);
+    await plain(page, { spin: true, teams: 3 });
+    await startFromMenu(page);
+    await page.evaluate(() => { const g = window.wo._debug().game; g.teams[0].pos = 4; g.teams[1].pos = 10; g.teams[2].pos = 12; const sh = window.wo._debug().data.shown; sh[0] = 4; sh[1] = 10; sh[2] = 12; window.wo._render(); });
+    await quickTurn(page, 'action', 1);
+    await press(page, 'Enter'); await waitScene(page, 'bonus', 12000);
+    await rnd(page, 0.7);                                    // "Send a rival back 3"
+    await press(page, 'Enter');
+    await until(async () => (await dbg(page)).data.phase === 'landed', 'bonus spin to land');
+    ok((await dbg(page)).data.b === 3 && (await page.$$('.bmsg .tb')).length === 2, 'two rivals to choose from');
+    await shot(page, '59-bonus-rival'); await layout(page, 'bonus spin (send a rival back)');
+    await press(page, 'ArrowRight'); await press(page, 'Enter'); await waitScene(page, 'board');
+    await until(async () => (await dbg(page)).data.ready === true, 'tokens to move');
+    const g = (await dbg(page)).game;
+    ok(g.teams[2].pos === 9 && g.teams[1].pos === 10 && g.teams[0].pos === 5, 'the chosen rival went back 3 and nobody else moved: ' + g.teams.map((t) => t.pos).join(','));
+    ok(page.errors.length === 0, 'no errors sending a rival back: ' + page.errors.join('; '));
+    await page.context().close();
+  }
+
+  // steal the last word
+  {
+    const page = await open(browser);
+    await plain(page, { steal: true });
+    await startFromMenu(page);
+    await quickTurn(page, 'action', 1, { stop: true });
+    await waitScene(page, 'steal', 12000);
+    const stealWord = (await dbg(page)).data.word;
+    const shownWord = await page.evaluate(() => document.querySelector('.wordcard').textContent);
+    ok(shownWord === stealWord && stealWord.length > 0, 'the steal screen shows the word that was on screen: ' + stealWord);
+    ok((await page.$$('.steal .chips .tb')).length === 2, 'the choices are No one and the other team');
+    await shot(page, '60-steal'); await layout(page, 'steal the last word');
+    await press(page, 'ArrowRight'); await press(page, 'Enter'); await waitScene(page, 'result');
+    ok(/stole/.test(await page.evaluate(() => document.querySelector('.stolen') ? document.querySelector('.stolen').textContent : '')), 'the result says who stole the word');
+    await shot(page, '61-steal-result'); await layout(page, 'result with a steal');
+    await press(page, 'Enter'); await waitScene(page, 'board');
+    await until(async () => (await dbg(page)).data.ready === true, 'tokens to move');
+    const g = (await dbg(page)).game;
+    ok(g.teams[0].pos === 1 && g.teams[1].pos === 1, 'the describer moved 1 and the stealing team moved 1');
+    await page.context().close();
+  }
+  {
+    const page = await open(browser);
+    await plain(page, { steal: true });
+    await startFromMenu(page);
+    await quickTurn(page, 'action', 1, { stop: true });
+    await waitScene(page, 'steal', 12000);
+    await press(page, 'Enter'); await waitScene(page, 'result');
+    ok((await page.$$('.stolen')).length === 0, 'choosing No one leaves no steal on the result');
+    await page.context().close();
+  }
+  {
+    // All Play already lets everyone guess, so there is nothing to steal
+    const page = await open(browser);
+    await plain(page, { steal: true });
+    await startFromMenu(page);
+    await quickTurn(page, 'random', 0, { stop: true });
+    await waitScene(page, 'result', 12000);
+    ok(true, 'an All Play turn goes straight to the results, with no steal');
+    await page.context().close();
+  }
+
+  // the Control round
+  {
+    const page = await open(browser);
+    await plain(page, { control: true });
+    await startFromMenu(page);
+    // a team that reaches the end is not the winner yet
+    await page.evaluate(() => { window.wo._debug().game.teams[0].pos = 29; });
+    await quickTurn(page, 'action', 1);
+    await press(page, 'Enter'); await waitScene(page, 'board');
+    await until(async () => (await dbg(page)).data.ready === true, 'tokens to move');
+    let d = await dbg(page);
+    ok(d.game.teams[0].pos === 30 && d.game.winner === -1, 'reaching the flag does not win when Control is on');
+    ok(/Reach the/.test(await page.evaluate(() => document.querySelector('.board-screen .tl').textContent)), 'the board explains the Control round');
+    // team 2 plays, then team 1 is up for Control
+    await quickTurn(page, 'action', 0);
+    await press(page, 'Enter'); await waitScene(page, 'board');
+    await until(async () => (await dbg(page)).data.ready === true, 'tokens to move');
+    d = await dbg(page);
+    ok(d.game.turn === 0, 'it is the team on the flag\'s turn again');
+    ok(/CONTROL/i.test(await page.evaluate(() => document.querySelector('#bn').textContent)), 'the banner says CONTROL ROUND');
+    await shot(page, '62-board-control'); await layout(page, 'board with the Control banner');
+    await press(page, 'Enter'); await waitScene(page, 'cover');
+    ok((await dbg(page)).data.control === true, 'the Control round has its own cover');
+    await shot(page, '63-cover-control'); await layout(page, 'Control cover');
+    await press(page, 'Enter'); await waitScene(page, 'turn');
+    ok((await dbg(page)).data.control === true && !!(await page.$('.ctlpill')), 'the turn is marked CONTROL');
+    await shot(page, '64-turn-control'); await layout(page, 'Control turn');
+    await press(page, 'Enter');                                // "got it": who got it?
+    ok(!!(await dbg(page)).data.pick, 'everyone can shout, so it asks who got it');
+    await press(page, 'Enter');                                // the team on the flag
+    await waitScene(page, 'control');
+    ok(/Control won/.test(await page.evaluate(() => document.querySelector('.ctlres h1').textContent)), 'the team on the flag wins Control');
+    await shot(page, '65-control-won'); await layout(page, 'Control won');
+    await press(page, 'Enter'); await waitScene(page, 'winner');
+    ok((await dbg(page)).game.winner === 0, 'and wins the game');
+    await page.context().close();
+  }
+  {
+    // another team shouts it first: that team plays next, the leader stays on the flag
+    const page = await open(browser);
+    await plain(page, { control: true });
+    await startFromMenu(page);
+    await page.evaluate(() => { window.wo._debug().game.teams[0].pos = 30; const sh = window.wo._debug().data.shown; sh[0] = 30; window.wo._render(); });
+    await press(page, 'Enter'); await waitScene(page, 'cover'); await press(page, 'Enter'); await waitScene(page, 'turn');
+    await press(page, 'Enter'); await press(page, 'ArrowRight'); await press(page, 'Enter');
+    await waitScene(page, 'control');
+    ok(/Stolen/.test(await page.evaluate(() => document.querySelector('.ctlres h1').textContent)), 'a rival who shouts it first steals the round');
+    await shot(page, '66-control-stolen'); await layout(page, 'Control stolen');
+    await press(page, 'Enter'); await waitScene(page, 'board');
+    const g = (await dbg(page)).game;
+    ok(g.winner === -1 && g.turn === 1 && g.teams[0].pos === 30, 'nobody wins; the rival plays next; the leader stays on the flag');
+    await page.context().close();
+  }
+  {
+    // nobody gets it
+    const page = await open(browser);
+    await plain(page, { control: true });
+    await startFromMenu(page);
+    await page.evaluate(() => { window.wo._debug().game.teams[0].pos = 30; const sh = window.wo._debug().data.shown; sh[0] = 30; window.wo._render(); });
+    await press(page, 'Enter'); await waitScene(page, 'cover'); await press(page, 'Enter'); await waitScene(page, 'turn');
+    await page.evaluate(() => { window.wo._debug().data.left = 0.01; });
+    await waitScene(page, 'control', 12000);
+    ok(/Nobody/.test(await page.evaluate(() => document.querySelector('.ctlres h1').textContent)), 'if time runs out nobody wins the round');
+    await shot(page, '67-control-nobody'); await layout(page, 'Control nobody');
+    await press(page, 'Enter'); await waitScene(page, 'board');
+    const g = (await dbg(page)).game;
+    ok(g.winner === -1 && g.teams[0].pos === 30, 'the team stays on the flag and the game goes on');
+    await page.context().close();
+  }
+
+  // players per team: the describer rotates
+  {
+    const page = await open(browser);
+    await plain(page, { players: 3 });
+    await startFromMenu(page);
+    const who = () => page.evaluate(() => { const e = document.querySelector('.cover .who'); return e ? e.textContent : ''; });
+    await rndFor(page, 'action');
+    await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
+    await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
+    await press(page, 'Enter'); await waitScene(page, 'cover');
+    ok(/Player 1 describes/.test(await who()), 'team 1 starts with Player 1: ' + await who());
+    await shot(page, '68-cover-player'); await layout(page, 'cover with a player name');
+    await press(page, 'Enter'); await waitScene(page, 'turn');
+    await page.evaluate(() => { window.wo._debug().data.left = 0.01; });
+    await waitScene(page, 'result', 12000);
+    await press(page, 'Enter'); await waitScene(page, 'board');
+    await quickTurn(page, 'action', 0);
+    await press(page, 'Enter'); await waitScene(page, 'board');
+    await until(async () => (await dbg(page)).data.ready === true, 'tokens to move');
+    await rndFor(page, 'action');
+    await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
+    await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
+    await press(page, 'Enter'); await waitScene(page, 'cover');
+    ok(/Player 2 describes/.test(await who()), 'the next time team 1 plays it is Player 2: ' + await who());
     await page.context().close();
   }
 

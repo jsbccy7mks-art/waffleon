@@ -19,27 +19,33 @@ function seeded(seed) {
 }
 
 // ------------------------------------------------------------------ word lists
-test('both packs have all six categories', () => {
-  ['adult', 'kids'].forEach((p) => {
+const PACKS = ['adult', 'kids', 'brainy'];
+test('every pack has all nine categories', () => {
+  assert.strictEqual(G.CATS.length, 9);
+  PACKS.forEach((p) => {
     G.CATS.forEach((c) => assert.ok(RAW[p][c.id], p + ' is missing ' + c.id));
+    assert.strictEqual(Object.keys(RAW[p]).length, 9, p + ' has a category that is not on the wheel');
   });
+  assert.deepStrictEqual(G.PACKS.map((x) => x.id), ['kids', 'adult', 'brainy'], 'packs go from easiest to hardest');
 });
 
 test('enough words in each pack and category', () => {
-  const total = { adult: 0, kids: 0 };
-  ['adult', 'kids'].forEach((p) => {
+  const total = { adult: 0, kids: 0, brainy: 0 };
+  const least = { adult: 120, kids: 70, brainy: 55 };
+  PACKS.forEach((p) => {
     G.CATS.forEach((c) => {
       const n = RAW[p][c.id].split('|').length;
       total[p] += n;
-      assert.ok(n >= (p === 'adult' ? 120 : 70), p + '/' + c.id + ' only has ' + n);
+      assert.ok(n >= least[p], p + '/' + c.id + ' only has ' + n);
     });
   });
-  assert.ok(total.adult >= 900, 'adult total ' + total.adult);
-  assert.ok(total.kids >= 480, 'kids total ' + total.kids);
+  assert.ok(total.adult >= 1800, 'adult total ' + total.adult);
+  assert.ok(total.kids >= 1200, 'kids total ' + total.kids);
+  assert.ok(total.brainy >= 600, 'brainy total ' + total.brainy);
 });
 
 test('no word is repeated inside a pack, and none is blank or has stray spaces', () => {
-  ['adult', 'kids'].forEach((p) => {
+  PACKS.forEach((p) => {
     const seen = {};
     G.CATS.forEach((c) => {
       RAW[p][c.id].split('|').forEach((w) => {
@@ -49,6 +55,7 @@ test('no word is repeated inside a pack, and none is blank or has stray spaces',
         assert.ok(!seen[k], '"' + w + '" appears twice in ' + p + ' (' + seen[k] + ' and ' + c.id + ')');
         seen[k] = c.id;
         assert.ok(w.length <= 32, '"' + w + '" is too long to fit on screen');
+        assert.ok(/^[\x20-\x7E]+$/.test(w) && w.indexOf('|') < 0, '"' + w + '" has a character the font may not have');
       });
     });
   });
@@ -109,27 +116,49 @@ test('an unknown pack falls back to grown-up words', () => {
 });
 
 // ------------------------------------------------------------------ the spinner
-test('the wheel lands on the wedge that was chosen, whatever the wobble', () => {
-  for (let i = 0; i < G.CATS.length; i++) {
-    for (let turns = 3; turns <= 6; turns++) {
-      for (let j = -25; j <= 25; j += 5) {
-        const r = G.spinTarget(i, turns, j);
-        assert.strictEqual(G.wedgeUnderPointer(r), i, 'wedge ' + i + ' turns ' + turns + ' jitter ' + j);
+test('the wheel lands on the wedge that was chosen, whatever the wobble, with all nine or the classic six', () => {
+  [9, 6].forEach((n) => {
+    for (let i = 0; i < n; i++) {
+      for (let turns = 3; turns <= 6; turns++) {
+        const w = G.wedgeSize(n);
+        for (let j = -w * 0.4; j <= w * 0.4; j += w / 10) {
+          const r = G.spinTarget(i, turns, j, n);
+          assert.strictEqual(G.wedgeUnderPointer(r, n), i, n + ' wedges: wedge ' + i + ' turns ' + turns + ' jitter ' + j);
+        }
       }
     }
-  }
+  });
 });
 
 test('every category gets picked by the random choice', () => {
-  const rng = seeded(7);
-  const seen = {};
-  for (let i = 0; i < 400; i++) seen[G.pickCategory(rng)] = true;
-  assert.strictEqual(Object.keys(seen).length, G.CATS.length);
+  [9, 6].forEach((n) => {
+    const rng = seeded(7);
+    const seen = {};
+    for (let i = 0; i < 600; i++) seen[G.pickCategory(rng, n)] = true;
+    assert.strictEqual(Object.keys(seen).length, n);
+  });
+});
+
+test('the classic six are the six categories of the board game, and the colours never clash with a neighbour', () => {
+  const classic = G.activeCats('classic');
+  assert.deepStrictEqual(classic.map((c) => c.id).sort(), ['action', 'nature', 'object', 'person', 'random', 'world']);
+  assert.strictEqual(G.activeCats('all').length, 9);
+  assert.strictEqual(G.activeCats('junk').length, 9);
+  [G.activeCats('all'), classic].forEach((list) => {
+    list.forEach((c, i) => {
+      const o = list[(i + 1) % list.length];
+      assert.notStrictEqual(c.color, o.color);
+      const d = (x, y) => { const f = (h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16)); const a = f(x), b = f(y); return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]); };
+      assert.ok(d(c.color, o.color) > 150, c.id + ' and ' + o.id + ' are too alike');
+    });
+  });
+  const ids = {};
+  G.CATS.forEach((c) => { assert.ok(!ids[c.id] && !ids[c.color], 'repeated id or colour ' + c.id); ids[c.id] = ids[c.color] = 1; assert.ok(c.wheel && c.wheel.length <= 2); });
 });
 
 // ------------------------------------------------------------------ turns and scoring
-function game(teams, track) {
-  return G.createGame({ teams: teams, track: track || 30, secs: 60, packs: ['adult', 'kids', 'adult', 'kids'] });
+function game(teams, track, extra) {
+  return G.createGame(Object.assign({ teams: teams, track: track || 30, secs: 60, packs: ['adult', 'kids', 'adult', 'kids'] }, extra || {}));
 }
 
 test('a new game starts everyone on square 0 with the right words', () => {
@@ -191,47 +220,199 @@ test('settings choices are all sensible', () => {
   assert.deepStrictEqual(G.TRACKS, [20, 30, 40]);
   assert.deepStrictEqual(G.SECS, [30, 60, 90]);
   assert.strictEqual(G.TEAMS.length, 4);
-  assert.strictEqual(G.CATS.length, 6);
+  assert.deepStrictEqual(G.PLAYERS, [0, 2, 3, 4, 5, 6]);
+});
+
+// ------------------------------------------------------------------ the Articulate-style rules
+test('a plain game has every option off and uses all nine categories', () => {
+  const g = game(2);
+  assert.strictEqual(g.cats.length, 9);
+  assert.deepStrictEqual(g.opts, { pick: 'wheel', spin: false, control: false, steal: false, players: 0 });
+  assert.strictEqual(game(2, 30, { cats: 'classic' }).cats.length, 6);
+  assert.strictEqual(game(2, 30, { players: 9 }).opts.players, 0, 'a silly number of players is ignored');
+});
+
+test('on the board each square has a category, neighbours differ and every category turns up', () => {
+  [['all', 9], ['classic', 6]].forEach((m) => {
+    const g = game(2, 40, { cats: m[0], pick: 'square' });
+    const seen = {};
+    for (let i = 0; i <= 40; i++) {
+      const c = G.catAt(g, i);
+      assert.ok(c >= 0 && c < m[1]);
+      seen[c] = true;
+      assert.notStrictEqual(c, G.catAt(g, i + 1), 'two squares in a row with the same category at ' + i);
+    }
+    assert.strictEqual(Object.keys(seen).length, m[1]);
+  });
+});
+
+test('spin squares are every seventh square, never the start or the last two, and only when switched on', () => {
+  const at = (track) => { const g = game(2, track, { spin: true }); const o = []; for (let i = 0; i <= track; i++) if (G.isSpinSquare(g, i)) o.push(i); return o; };
+  assert.deepStrictEqual(at(20), [5, 12]);
+  assert.deepStrictEqual(at(30), [5, 12, 19, 26]);
+  assert.deepStrictEqual(at(40), [5, 12, 19, 26, 33]);
+  assert.ok(!G.isSpinSquare(game(2, 30), 5), 'off by default');
+});
+
+test('bonus spins: forward moves stop one short of the finish, rivals are sent back, nothing goes below the start', () => {
+  const g = game(3, 20, { spin: true });
+  const idx = (id) => G.BONUS.map((b) => b.id).indexOf(id);
+  g.teams[0].pos = 5;
+  assert.deepStrictEqual(G.applyBonus(g, 0, idx('f3')).moved, [0]);
+  assert.strictEqual(g.teams[0].pos, 8);
+  g.teams[0].pos = 18;
+  G.applyBonus(g, 0, idx('f3'));
+  assert.strictEqual(g.teams[0].pos, 19, 'a bonus cannot win the game by itself');
+  g.teams[1].pos = 7; g.teams[2].pos = 1;
+  assert.deepStrictEqual(G.rivals(g, 0), [1, 2]);
+  G.applyBonus(g, 0, idx('b3'), 1);
+  assert.strictEqual(g.teams[1].pos, 4);
+  G.applyBonus(g, 0, idx('b3'), 2);
+  assert.strictEqual(g.teams[2].pos, 0);
+  assert.deepStrictEqual(G.applyBonus(g, 0, idx('b2'), 0).moved, [], 'you cannot send yourself back');
+  assert.deepStrictEqual(G.applyBonus(g, 0, idx('no')).moved, []);
+  g.teams[1].pos = 20;
+  assert.ok(G.rivals(g, 0).indexOf(1) < 0, 'a team on the finish is safe');
+  assert.deepStrictEqual(G.applyBonus(g, 0, idx('b2'), 1).moved, []);
+  const rng = seeded(9), seen = {};
+  for (let i = 0; i < 200; i++) seen[G.pickBonus(rng)] = true;
+  assert.strictEqual(Object.keys(seen).length, G.BONUS.length);
+});
+
+test('with the Control round on, reaching the finish does not win: the team has to win Control', () => {
+  const g = game(2, 20, { control: true });
+  g.teams[0].pos = 18;
+  G.applyEvents(g, [0, 0, 0]);
+  assert.strictEqual(g.teams[0].pos, 20);
+  assert.strictEqual(g.winner, -1);
+  assert.ok(G.inControl(g, 0) && !G.inControl(g, 1));
+  assert.ok(!G.inControl(game(2, 20), 0), 'no Control round when it is off');
+});
+
+test('Control round: the team in control wins by getting the word, a rival gets the next turn by shouting it, nobody means try again later', () => {
+  let g = game(3, 20, { control: true });
+  g.teams[1].pos = 20; g.turn = 1;
+  assert.strictEqual(G.applyControl(g, 1, 1), 'win');
+  assert.strictEqual(g.winner, 1);
+
+  g = game(3, 20, { control: true });
+  g.teams[1].pos = 20; g.turn = 1;
+  assert.strictEqual(G.applyControl(g, 1, 2), 'steal');
+  assert.strictEqual(g.winner, -1);
+  assert.strictEqual(g.turn, 2, 'the team that shouted it plays next');
+  assert.strictEqual(g.teams[1].pos, 20, 'the team in control stays on the finish');
+
+  g = game(3, 20, { control: true });
+  g.teams[1].pos = 20; g.turn = 1;
+  assert.strictEqual(G.applyControl(g, 1, -1), 'miss');
+  assert.strictEqual(g.turn, 2);
+  assert.strictEqual(g.winner, -1);
+});
+
+test('describers take turns inside a team when that option is on', () => {
+  const g = game(2, 30, { players: 3 });
+  const seq = [];
+  for (let i = 0; i < 5; i++) { seq.push(G.describer(g, 0)); G.countTurn(g, 0); }
+  assert.deepStrictEqual(seq, [1, 2, 3, 1, 2]);
+  assert.strictEqual(G.describer(g, 1), 1, 'each team keeps its own count');
+  assert.strictEqual(G.describer(game(2), 0), 0, 'off means no describer number');
+});
+
+test('All Play only draws from the categories in play, and the Brainy pack works', () => {
+  const bank = new G.WordBank(RAW, null, seeded(8));
+  const allowed = ['person', 'world'];
+  const ok = {};
+  allowed.concat(['random']).forEach((c) => RAW.adult[c].split('|').forEach((w) => { ok[w] = 1; }));
+  for (let i = 0; i < 200; i++) {
+    const w = bank.next('adult', 'random', allowed);
+    assert.ok(ok[w], '"' + w + '" is not from a category that is in play');
+  }
+  assert.ok(bank.next('brainy', 'telly'));
+  assert.ok(bank.next('brainy', 'random'));
 });
 
 // ------------------------------------------------------------------ music (the notes; how it sounds is checked in the browser test)
 const M = require(path.join(web, 'music.js'));
 
-test('the tune is 16 bars of 8 eighth notes with a chord under every bar', () => {
+test('there are four songs, each 16 bars of 8 eighth notes with a chord under every bar', () => {
   assert.strictEqual(M.BARS, 16);
-  assert.strictEqual(M.MELODY.length, 16);
-  assert.strictEqual(M.CHORDS.length, 16);
-  M.MELODY.forEach((bar, i) => assert.strictEqual(bar.length, 8, 'bar ' + (i + 1) + ' has ' + bar.length + ' steps'));
+  assert.strictEqual(M.SONGS.length, 4);
+  assert.strictEqual(new Set(M.SONGS.map((x) => x.id)).size, 4);
+  M.SONGS.forEach((song) => {
+    assert.strictEqual(song.melody.length, 16, song.id);
+    assert.strictEqual(song.chords.length, 16, song.id);
+    song.melody.forEach((bar, i) => assert.strictEqual(bar.length, 8, song.id + ' bar ' + (i + 1) + ' has ' + bar.length + ' steps'));
+    assert.ok(song.name && song.bpm >= 90 && song.bpm <= 125, song.id + ' has a name and a sensible speed');
+  });
+  assert.strictEqual(M.MELODY, M.SONGS[0].melody);
 });
 
-test('every melody note is a real chord or scale note in a singable range, with no big jumps', () => {
-  const scale = [0, 2, 4, 5, 7, 9, 11];                     // C major
-  let prev = 0;
-  M.MELODY.concat([M.MELODY[0]]).forEach((bar, b) => {
-    bar.forEach((n) => {
-      if (!n) return;
-      assert.ok(n >= 60 && n <= 88, 'note ' + n + ' is out of range');
-      assert.ok(scale.indexOf(n % 12) >= 0, 'note ' + n + ' is not in C major');
-      if (prev) assert.ok(Math.abs(n - prev) <= 9, 'jump of ' + Math.abs(n - prev) + ' semitones in bar ' + (b + 1));
-      prev = n;
+test('the songs are in different keys and at different speeds', () => {
+  assert.strictEqual(new Set(M.SONGS.map((x) => x.key)).size, 4);
+  assert.ok(new Set(M.SONGS.map((x) => x.bpm)).size >= 3);
+});
+
+test('every melody note is in the song\'s key and a singable range, with no big jumps', () => {
+  M.SONGS.forEach((song) => {
+    const scale = [0, 2, 4, 5, 7, 9, 11].map((x) => (x + song.key) % 12);
+    let prev = 0;
+    song.melody.concat([song.melody[0]]).forEach((bar, b) => {
+      bar.forEach((n) => {
+        if (!n) return;
+        assert.ok(n >= 60 && n <= 88, song.id + ': note ' + n + ' is out of range');
+        assert.ok(scale.indexOf(n % 12) >= 0, song.id + ': note ' + n + ' is not in the key');
+        if (prev) assert.ok(Math.abs(n - prev) <= 9, song.id + ': jump of ' + Math.abs(n - prev) + ' semitones in bar ' + (b + 1));
+        prev = n;
+      });
     });
   });
 });
 
-test('the melody lands on notes that belong to the chord on the strong beats', () => {
-  M.MELODY.forEach((bar, b) => {
-    const c = M.CHORDS[b];
-    const tones = [0, c.m ? 3 : 4, 7].map((x) => (c.r + x) % 12);
-    [0, 4].forEach((i) => {
-      if (bar[i]) assert.ok(tones.indexOf(bar[i] % 12) >= 0, 'bar ' + (b + 1) + ' beat ' + (i / 2 + 1) + ' note ' + bar[i] + ' clashes with the chord');
+test('every melody lands on notes that belong to the chord on the strong beats', () => {
+  M.SONGS.forEach((song) => {
+    song.melody.forEach((bar, b) => {
+      const c = song.chords[b];
+      const tones = [0, c.m ? 3 : 4, 7].map((x) => (c.r + x) % 12);
+      [0, 4].forEach((i) => {
+        if (bar[i]) assert.ok(tones.indexOf(bar[i] % 12) >= 0, song.id + ' bar ' + (b + 1) + ' beat ' + (i / 2 + 1) + ' note ' + bar[i] + ' clashes with the chord');
+      });
+      assert.ok(c.r >= 36 && c.r <= 52, song.id + ' bar ' + (b + 1) + ': bass root ' + c.r + ' is out of range');
     });
   });
 });
 
-test('the tune is a sensible speed and the ticks speed up at the end', () => {
-  assert.ok(M.BPM >= 90 && M.BPM <= 125);
-  assert.ok(M.TICK_FAST < M.TICK_SLOW);
-  assert.ok(M.TICK_SLOW >= 0.5 && M.TICK_FAST >= 0.3);
+test('every song\'s chords belong to its key', () => {
+  M.SONGS.forEach((song) => {
+    const scale = [0, 2, 4, 5, 7, 9, 11].map((x) => (x + song.key) % 12);
+    song.chords.forEach((c, b) => {
+      const tones = [0, c.m ? 3 : 4, 7].map((x) => (c.r + x) % 12);
+      tones.forEach((n) => assert.ok(scale.indexOf(n) >= 0, song.id + ' bar ' + (b + 1) + ': chord note ' + n + ' is not in the key'));
+    });
+  });
+});
+
+test('the ticks speed up through the last 10 seconds', () => {
+  assert.ok(M.TICK_END < M.TICK_FAST && M.TICK_FAST < M.TICK_SLOW);
+  assert.ok(M.TICK_SLOW >= 0.5 && M.TICK_END >= 0.2);
+  assert.strictEqual(M.tickGap(0), M.TICK_FAST);
+  assert.ok(Math.abs(M.tickGap(1) - M.TICK_END) < 1e-9);
+  let prev = 9;
+  [0, 0.25, 0.5, 0.75, 1].forEach((k) => { assert.ok(M.tickGap(k) < prev); prev = M.tickGap(k); });
+});
+
+test('a different song comes back after every turn', () => {
+  const ctx = {
+    currentTime: 0, state: 'running', sampleRate: 8000,
+    createGain: () => ({ gain: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} }, connect() {} }),
+    destination: {}
+  };
+  const p = M.create(() => ctx, {});
+  assert.strictEqual(p.state().song, 0);
+  const seen = [];
+  for (let r = 0; r < 5; r++) { p.setMode('hush'); p.setMode('turn'); p.setMode('tune'); seen.push(p.state().song); }
+  assert.deepStrictEqual(seen, [1, 2, 3, 0, 1], 'the songs take turns');
+  p.setMode('hush'); p.setMode('tune');
+  assert.strictEqual(p.state().song, 1, 'coming back from the countdown does not skip a song');
 });
 
 // ------------------------------------------------------------------ old TVs

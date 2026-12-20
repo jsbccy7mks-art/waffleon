@@ -4,7 +4,6 @@
 
   var G = window.WaffleGame;
   var I = window.WaffleIcons;
-  var CATS = G.CATS;
 
   // Add ?ts=0.1 to the address to make every timer about ten times faster (used by the tests).
   var tsMatch = /[?&]ts=([0-9.]+)/.exec(location.search || '');
@@ -20,7 +19,14 @@
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* not saving is fine */ } }
 
-  var cfg = { teams: 2, track: 30, secs: 60, sound: true, music: true, packs: ['adult', 'adult', 'adult', 'adult'] };
+  var cfg = {
+    teams: 2, track: 30, secs: 60, sound: true, music: true, packs: ['adult', 'adult', 'adult', 'adult'],
+    cats: 'all', pick: 'wheel', spin: true, control: true, steal: false, players: 0
+  };
+  function validPack(id) {
+    for (var i = 0; i < G.PACKS.length; i++) if (G.PACKS[i].id === id) return true;
+    return false;
+  }
   (function loadCfg() {
     var s = lsGet('wo_cfg');
     if (!s || typeof s !== 'object') return;
@@ -29,7 +35,13 @@
     if (G.SECS.indexOf(s.secs) >= 0) cfg.secs = s.secs;
     if (s.sound === false) { cfg.sound = false; cfg.music = false; }
     else if (s.music === false) cfg.music = false;
-    if (Array.isArray(s.packs)) for (var i = 0; i < 4; i++) if (s.packs[i] === 'kids') cfg.packs[i] = 'kids';
+    if (Array.isArray(s.packs)) for (var i = 0; i < 4; i++) if (validPack(s.packs[i])) cfg.packs[i] = s.packs[i];
+    if (s.cats === 'classic') cfg.cats = 'classic';
+    if (s.pick === 'square') cfg.pick = 'square';
+    if (typeof s.spin === 'boolean') cfg.spin = s.spin;
+    if (typeof s.control === 'boolean') cfg.control = s.control;
+    if (typeof s.steal === 'boolean') cfg.steal = s.steal;
+    if (G.PLAYERS.indexOf(s.players) >= 0) cfg.players = s.players;
   })();
   function saveCfg() { lsSet('wo_cfg', cfg); }
 
@@ -73,7 +85,8 @@
   // Background music (music.js). It follows the screens: a tune most of the time, a quiet tick-tock while a team is describing.
   var music = window.WaffleMusic.create(audio, {
     ticking: function () { return scene.name === 'turn' && !overlayOpen && !scene.data.pick && !scene.data.over; },
-    urgent: function () { return scene.name === 'turn' && Math.ceil(Math.max(0, scene.data.left)) <= 10; }
+    urgent: function () { return scene.name === 'turn' && Math.ceil(Math.max(0, scene.data.left)) <= 10; },
+    left: function () { return scene.name === 'turn' ? Math.max(0, scene.data.left) : 10; }
   });
   function musicMode() { return scene.name === 'turn' ? 'turn' : (scene.name === 'count' ? 'hush' : 'tune'); }
   function musicSync() { music.setMode(musicMode()); music.setEnabled(cfg.music); }
@@ -146,6 +159,17 @@
     return setTimeout(fire, delay);
   }
   function $(id) { return document.getElementById(id); }
+
+  // The categories of the game being played (all nine, or the classic six), and the next word for one of them.
+  function isAll(i) { return !!game && !!game.cats[i] && game.cats[i].id === 'random'; }
+  function catIds() {
+    var out = [];
+    for (var i = 0; i < game.cats.length; i++) out.push(game.cats[i].id);
+    return out;
+  }
+  function nextWord(team, cat) {
+    return bank.next(game.teams[team].pack, game.cats[cat].id, catIds());
+  }
 
   // ---- little pieces of markup
   function ic(name, cls) { return I.svg(name, cls); }
@@ -252,7 +276,11 @@
     if (n === 'menu') return false;
     if (n === 'how') { go('menu', { f: 1 }); return true; }
     if (n === 'update') { go('menu', { f: 2 }); return true; }
-    if (n === 'setup') { go('menu', { f: 0 }); return true; }
+    if (n === 'setup') {
+      if (scene.data.page) { scene.data.page = 0; scene.data.f = SETUP.length; render(); }
+      else go('menu', { f: 0 });
+      return true;
+    }
     if (n === 'winner') { $fx.innerHTML = ''; game = null; go('menu', { f: 0 }); return true; }
     if (n === 'turn' && scene.data.pick && !scene.data.over) { scene.data.pick = null; render(); return true; }
     openQuit();
@@ -325,10 +353,10 @@
     },
     key: function (k) {
       var d = scene.data;
-      if (k === 'up' && (d.f || 0) > 0) { d.f = 0; sfx.move(); render(); }
+      if (k === 'up' && (d.f || 0) > 0) { d.f = (d.f || 0) - 1; sfx.move(); render(); }
       else if (k === 'down' && (d.f || 0) < (NATIVE ? 2 : 1)) { d.f = (d.f || 0) + 1; sfx.move(); render(); }
       else if (k === 'ok') {
-        if ((d.f || 0) === 0) go('setup', { f: 4 });
+        if ((d.f || 0) === 0) go('setup', { f: SETUP.length + 1, page: 0 });
         else if (d.f === 1) go('how');
         else { go('update'); if (upd.state === 'idle' || upd.state === 'none' || upd.state === 'error') updPress(); }
       }
@@ -394,7 +422,7 @@
         step(1, 'wheel', 'Spin the wheel', 'It picks the category. Land on <strong>All Play</strong> and every team can shout answers.') +
         step(2, 'remote', 'Pass the remote', 'One person describes. <strong>Everyone else turns away</strong> from the TV and listens.') +
         step(3, 'chat', 'Describe it', 'The describer sees the word. ' + K('OK') + ' = got it, ' + KI('chevD') + ' = skip.') +
-        step(4, 'flag', 'Race to the end', 'Each word moves your team one square. First to the finish wins!') +
+        step(4, 'flag', 'Race to the end', 'Each word moves your team one square. Stop on a spin square for a bonus, then win the <strong>Control</strong> round at the flag!') +
         '</div>' +
         '<div class="rules"><strong>Not allowed:</strong> saying the word or any part of it, spelling it, rhymes or \u201Csounds like\u201D, ' +
         'and gestures or pointing. If someone cheats, change the score on the results screen with ' + KI('chevL') + KI('chevR') + '.</div>' +
@@ -406,6 +434,14 @@
   };
 
   // ------------------------------------------------------------------ setup
+  // Page 1 has the everyday choices. "More options" opens page 2 with the Articulate-style rules.
+  function onOff(key) {
+    return {
+      opts: ['On', 'Off'],
+      get: function () { return cfg[key] ? 0 : 1; },
+      set: function (i) { cfg[key] = (i === 0); }
+    };
+  }
   var SETUP = [
     { label: 'Teams', opts: ['2', '3', '4'],
       get: function () { return cfg.teams - 2; }, set: function (i) { cfg.teams = i + 2; } },
@@ -417,32 +453,67 @@
       get: function () { return !cfg.sound ? 2 : (cfg.music ? 0 : 1); },
       set: function (i) { cfg.sound = (i !== 2); cfg.music = (i === 0); } }
   ];
+  var OPTIONS = [
+    { label: 'Categories', opts: ['All nine', 'Classic six'],
+      get: function () { return cfg.cats === 'classic' ? 1 : 0; }, set: function (i) { cfg.cats = i === 1 ? 'classic' : 'all'; },
+      note: 'Play with all nine categories, or the classic six: Person, World, Object, Action, Nature and All Play.' },
+    { label: 'Category chosen by', opts: ['Spinning the wheel', 'The board square'],
+      get: function () { return cfg.pick === 'square' ? 1 : 0; }, set: function (i) { cfg.pick = i === 1 ? 'square' : 'wheel'; },
+      note: 'Spin the wheel every turn, or let the square your team stands on decide the category.' },
+    { label: 'Spin squares', opts: onOff('spin').opts, get: onOff('spin').get, set: onOff('spin').set,
+      note: 'Finish a turn on a square with a spin arrow and spin for a bonus: jump ahead, or send a rival back.' },
+    { label: 'Final Control round', opts: onOff('control').opts, get: onOff('control').get, set: onOff('control').set,
+      note: 'Reaching the flag is not enough. Win the Control round, where every team can shout, to take the game.' },
+    { label: 'Steal the last word', opts: onOff('steal').opts, get: onOff('steal').get, set: onOff('steal').set,
+      note: 'When time runs out, a rival team gets one guess at the word on screen. A right guess moves them one square.' },
+    { label: 'Players per team', opts: ['Not tracked', '2', '3', '4', '5', '6'],
+      get: function () { return G.PLAYERS.indexOf(cfg.players); }, set: function (i) { cfg.players = G.PLAYERS[i]; },
+      note: 'Shows which player describes next, so everyone in a team gets a turn.' }
+  ];
+  function setupItems() {
+    var page = scene.data.page || 0, list = page ? OPTIONS : SETUP, items = [], i;
+    for (i = 0; i < list.length; i++) items.push({ row: list[i] });
+    if (page === 0) {
+      items.push({ btn: 'More options', act: function () { scene.data.page = 1; scene.data.f = 0; sfx.move(); render(); } });
+      items.push({ btn: 'Let\u2019s go!', go: true, act: startGame });
+    } else {
+      items.push({ btn: 'Done', go: true, act: function () { scene.data.page = 0; scene.data.f = SETUP.length; sfx.move(); render(); } });
+    }
+    return items;
+  }
   scenes.setup = {
     render: function () {
-      var f = scene.data.f;
+      var d = scene.data, f = d.f, page = d.page || 0, items = setupItems();
+      var rows = '';
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        if (it.row) {
+          rows += '<div class="row' + (f === i ? ' focus' : '') + '" data-i="' + i + '"><span>' + it.row.label + '</span><span class="val">' + ic('chevL') + it.row.opts[it.row.get()] + ic('chevR') + '</span></div>';
+        } else {
+          rows += '<div class="row btn' + (it.go ? ' go' : '') + (f === i ? ' focus' : '') + '" data-i="' + i + '">' + it.btn + '</div>';
+        }
+      }
+      var hints = hint([KI('chevU') + KI('chevD') + 'Choose', KI('chevL') + KI('chevR') + 'Change', K('OK') + 'Select', K('BACK') + (page ? 'Back' : 'Menu')]);
+      if (page) {
+        var cur = items[f] && items[f].row;
+        return '<div class="screen setup opts"><h1>Game options</h1><div class="cols"><div class="rows">' + rows + '</div>' +
+          '<div class="sidenote"><h3>' + (cur ? cur.label : 'All set?') + '</h3><p>' + (cur ? cur.note : 'Press OK to go back to the main settings.') + '</p></div></div>' + hints + '</div>';
+      }
       var prev = '';
       for (var t = 0; t < cfg.teams; t++) prev += teamBadge(G.TEAMS[t]);
-      var rows = '';
-      for (var i = 0; i < SETUP.length; i++) {
-        var r = SETUP[i];
-        rows += '<div class="row' + (f === i ? ' focus' : '') + '" data-i="' + i + '"><span>' + r.label + '</span><span class="val">' + ic('chevL') + r.opts[r.get()] + ic('chevR') + '</span></div>';
-      }
-      rows += '<div class="row go' + (f === SETUP.length ? ' focus' : '') + '" data-i="' + SETUP.length + '">Let\'s go!</div>';
-      return '<div class="screen setup"><h1>Get set</h1><div class="preview">' + prev + '</div><div class="rows">' + rows + '</div>' +
-        hint([KI('chevU') + KI('chevD') + 'Choose', KI('chevL') + KI('chevR') + 'Change', K('OK') + 'Select', K('BACK') + 'Menu']) + '</div>';
+      return '<div class="screen setup"><h1>Get set</h1><div class="preview">' + prev + '</div><div class="rows">' + rows + '</div>' + hints + '</div>';
     },
     key: function (k) {
-      var d = scene.data;
+      var d = scene.data, items = setupItems(), it = items[d.f];
       if (k === 'up' && d.f > 0) { d.f--; sfx.move(); render(); }
-      else if (k === 'down' && d.f < SETUP.length) { d.f++; sfx.move(); render(); }
-      else if ((k === 'left' || k === 'right') && d.f < SETUP.length) { this.change(d.f, k === 'right' ? 1 : -1); }
+      else if (k === 'down' && d.f < items.length - 1) { d.f++; sfx.move(); render(); }
+      else if ((k === 'left' || k === 'right') && it.row) { this.change(d.f, k === 'right' ? 1 : -1); }
       else if (k === 'ok') {
-        if (d.f === SETUP.length) startGame();
-        else this.change(d.f, 1);
+        if (it.row) this.change(d.f, 1); else it.act();
       }
     },
     change: function (row, dir) {
-      var r = SETUP[row];
+      var r = setupItems()[row].row;
       var n = r.opts.length;
       r.set((r.get() + dir + n) % n);
       saveCfg();
@@ -451,8 +522,10 @@
       render();
     },
     click: function (i) {
+      var it = setupItems()[i];
+      if (!it) return;
       scene.data.f = i;
-      if (i === SETUP.length) startGame(); else this.change(i, 1);
+      if (it.row) this.change(i, 1); else it.act();
     }
   };
 
@@ -491,11 +564,24 @@
       var p = cellXY(i);
       var cls = 'sq';
       var label = String(i);
+      var extra = '';
       if (i === 0) { cls += ' start'; label = 'START'; }
       else if (i === g.track) { cls += ' end'; label = ic('flag'); }
-      else if (i % 10 === 0) cls += ' ten';
-      else if (i % 2 === 0) cls += ' alt';
-      out += '<div class="' + cls + '" style="left:' + p.x + 'rem;top:' + p.y + 'rem">' + label + '</div>';
+      else {
+        if (g.opts.pick === 'square') {
+          // every square has its own category, shown by its colour and icon
+          var sc = g.cats[G.catAt(g, i)];
+          cls += ' cat';
+          extra = ';background:linear-gradient(155deg,' + tint(sc.color, 0.22) + ',' + sc.color + ' 75%,' + tint(sc.color, -0.1) + ')';
+          label = '<span class="n">' + i + '</span><span class="ci">' + ic(sc.icon) + '</span>';
+        } else if (i % 10 === 0) cls += ' ten';
+        else if (i % 2 === 0) cls += ' alt';
+        if (G.isSpinSquare(g, i)) {
+          cls += ' spin';
+          label += '<span class="sp">' + ic('refresh') + '</span>';
+        }
+      }
+      out += '<div class="' + cls + '" style="left:' + p.x + 'rem;top:' + p.y + 'rem' + extra + '">' + label + '</div>';
     }
     for (var t = 0; t < g.teams.length; t++) {
       var tp = tokenXY(t, shown[t]);
@@ -516,13 +602,19 @@
   function bannerHtml(ready) {
     var t = game.teams[game.turn];
     if (!ready) return '<div class="banner"><div class="go">&nbsp;</div></div>';
+    if (G.inControl(game, game.turn)) {
+      return '<div class="banner">' + teamBadge(t) + '<div class="go"><span class="ctl">CONTROL ROUND</span>' + K('OK') + 'Start</div></div>';
+    }
+    if (game.opts.pick === 'square') {
+      return '<div class="banner">' + teamBadge(t) + '<div class="go">' + catPill(game.cats[G.catAt(game, t.pos)], false) + K('OK') + 'Go</div></div>';
+    }
     return '<div class="banner">' + teamBadge(t) + '<div class="go">Your turn!' + K('OK') + 'Spin the wheel</div></div>';
   }
   scenes.board = {
     render: function () {
       var d = scene.data;
       return '<div class="screen board-screen">' +
-        '<div class="top"><div class="tl">First to the ' + ic('flag') + ' wins</div><div class="tr">Turn ' + (game.turns + 1) + '</div></div>' +
+        '<div class="top"><div class="tl">' + (game.opts.control ? 'Reach the ' + ic('flag') + ' and win Control' : 'First to the ' + ic('flag') + ' wins') + '</div><div class="tr">Turn ' + (game.turns + 1) + '</div></div>' +
         '<div class="board-main">' + boardHtml(game, d.shown) + panelHtml(game, d.shown) + '</div>' +
         '<div id="bn">' + bannerHtml(d.ready && game.winner < 0) + '</div>' +
         '</div>';
@@ -533,17 +625,24 @@
     },
     key: function (k) {
       var d = scene.data;
-      if (k === 'ok' && d.ready && game.winner < 0) go('spin', { phase: 'ready', rot: 0 });
+      if (k === 'ok' && d.ready && game.winner < 0) beginTurn();
     },
     tap: function () { this.key('ok'); }
   };
+  // The team up next: a Control round if it is on the finish, otherwise the wheel or its square decides the category.
+  function beginTurn() {
+    var t = game.turn;
+    if (G.inControl(game, t)) { go('cover', { cat: G.catIndex(game.cats, 'random'), control: true }); return; }
+    if (game.opts.pick === 'square') { go('cover', { cat: G.catAt(game, game.teams[t].pos), fromSquare: true }); return; }
+    go('spin', { phase: 'ready', rot: 0 });
+  }
   // Walks every team's token forward, one square at a time, until it reaches its new square.
   function stepBoard() {
     var d = scene.data;
     var moved = false;
     for (var t = 0; t < game.teams.length; t++) {
-      if (d.shown[t] < game.teams[t].pos) {
-        d.shown[t]++;
+      if (d.shown[t] !== game.teams[t].pos) {
+        d.shown[t] += d.shown[t] < game.teams[t].pos ? 1 : -1;
         moved = true;
         var p = tokenXY(t, d.shown[t]);
         var tok = $('tok' + t);
@@ -556,21 +655,31 @@
     }
     if (moved) { sfx.step(); later(stepBoard, ms(160)); return; }
     d.ready = true;
-    if (game.winner >= 0) later(function () { go('winner', { f: 0 }); }, ms(900));
-    else $('bn').innerHTML = bannerHtml(true);
+    if (game.winner >= 0) { later(function () { go('winner', { f: 0 }); }, ms(900)); return; }
+    if (d.bonusQueue && d.bonusQueue.length) {
+      later(function () {
+        var team = d.bonusQueue.shift();
+        go('bonus', { team: team, queue: d.bonusQueue, phase: 'ready' });
+      }, ms(700));
+      return;
+    }
+    $('bn').innerHTML = bannerHtml(true);
   }
 
   // ------------------------------------------------------------------ the wheel
   // The name under each wedge's icon: one line, or the category's own two-line version when the name is long.
-  function wheelLabel(c) {
-    var lines = c.wheel || [c.name.toUpperCase()], size = lines.length > 1 ? 8 : 8.8, out = '', i;
+  function wheelLabel(c, n) {
+    var lines = c.wheel || [c.name.toUpperCase()], out = '', i;
+    var size = n > 6 ? (lines.length > 1 ? 6.9 : 7.4) : (lines.length > 1 ? 8 : 8.8);
+    var step = n > 6 ? 8 : 9.4;
     for (i = 0; i < lines.length; i++) {
-      out += '<text x="0" y="' + (9 + i * 9.4) + '" text-anchor="middle" font-size="' + size + '" font-weight="800" letter-spacing=".5" fill="#2a1508" font-family="Montserrat,Arial,sans-serif">' + esc(lines[i]) + '</text>';
+      out += '<text x="0" y="' + ((n > 6 ? 7.5 : 9) + i * step) + '" text-anchor="middle" font-size="' + size + '" font-weight="800" letter-spacing=".4" fill="#2a1508" font-family="Montserrat,Arial,sans-serif">' + esc(lines[i]) + '</text>';
     }
     return out;
   }
   function wheelSvg(rot, landed) {
-    var n = CATS.length, R = 96, i;
+    var n = game.cats.length, W = G.wedgeSize(n), R = 96, i;
+    var isz = n > 6 ? 19 : 22;
     function pt(deg, r) {
       var a = deg * Math.PI / 180;
       return (r * Math.sin(a)).toFixed(2) + ',' + (-r * Math.cos(a)).toFixed(2);
@@ -583,16 +692,16 @@
       '<circle r="105" fill="url(#rimg)"/><circle r="97.5" fill="#1a0e08"/>' +
       '<g id="wheelrot" transform="rotate(' + rot.toFixed(2) + ')">';
     for (i = 0; i < n; i++) {
-      var a0 = i * G.WEDGE, a1 = (i + 1) * G.WEDGE, c = CATS[i];
+      var a0 = i * W, a1 = (i + 1) * W, c = game.cats[i];
       var dim = (landed !== undefined && landed !== i) ? ' dim' : '';
       s += '<g class="wg' + dim + '"><path d="M0,0 L' + pt(a0, R) + ' A' + R + ',' + R + ' 0 0 1 ' + pt(a1, R) + ' Z" fill="' + c.color + '" stroke="#1a0e08" stroke-width="1.4"/>' +
-        '<g class="wl" data-c="' + i + '" transform="rotate(' + (a0 + G.WEDGE / 2) + ') translate(0,-66)">' +
-        '<g transform="translate(-11,-27) scale(' + (22 / 64).toFixed(4) + ')" style="color:#2a1508">' + I.body(c.icon) + '</g>' +
-        wheelLabel(c) + '</g></g>';
+        '<g class="wl" data-c="' + i + '" transform="rotate(' + (a0 + W / 2) + ') translate(0,' + (n > 6 ? -68 : -66) + ')">' +
+        '<g transform="translate(' + (-isz / 2) + ',' + (n > 6 ? -25 : -27) + ') scale(' + (isz / 64).toFixed(4) + ')" style="color:#2a1508">' + I.body(c.icon) + '</g>' +
+        wheelLabel(c, n) + '</g></g>';
     }
     s += '</g><circle r="96" fill="url(#depth)"/>';
     if (landed !== undefined) {
-      s += '<path d="M0,0 L' + pt(landed * G.WEDGE, R) + ' A' + R + ',' + R + ' 0 0 1 ' + pt((landed + 1) * G.WEDGE, R) + ' Z" transform="rotate(' + rot.toFixed(2) + ')" fill="none" stroke="#fff4d6" stroke-width="2.2" stroke-linejoin="round"/>';
+      s += '<path d="M0,0 L' + pt(landed * W, R) + ' A' + R + ',' + R + ' 0 0 1 ' + pt((landed + 1) * W, R) + ' Z" transform="rotate(' + rot.toFixed(2) + ')" fill="none" stroke="#fff4d6" stroke-width="2.2" stroke-linejoin="round"/>';
     }
     // the rim lights: they chase each other while the wheel spins
     s += '<g class="lights">';
@@ -617,7 +726,7 @@
       var side;
       var landed = d.phase === 'landed';
       if (landed) {
-        var c = CATS[d.cat];
+        var c = game.cats[d.cat];
         side = teamBadge(t) +
           '<div class="result-card pop" style="' + cardBg(c, false) + '"><div class="ci">' + ic(c.icon) + '</div><div class="ct">' + esc(c.name) + '</div><div class="cb">' + esc(c.blurb) + '</div></div>' +
           '<div class="sub">' + K('OK') + 'Carry on</div>';
@@ -640,8 +749,9 @@
   function startSpin() {
     var d = scene.data;
     d.phase = 'spinning';
-    d.cat = G.pickCategory();
-    var target = G.spinTarget(d.cat, 4 + Math.floor(Math.random() * 3), (Math.random() - 0.5) * 36);
+    var n = game.cats.length, W = G.wedgeSize(n);
+    d.cat = G.pickCategory(undefined, n);
+    var target = G.spinTarget(d.cat, 4 + Math.floor(Math.random() * 3), (Math.random() - 0.5) * W * 0.8, n);
     var dur = ms(4200);
     var t0 = performance.now();
     var lastWedge = 0;
@@ -658,7 +768,7 @@
       var rot = target * e;
       var g = $('wheelrot');
       if (g) g.setAttribute('transform', 'rotate(' + rot.toFixed(2) + ')');
-      var w = Math.floor(rot / G.WEDGE);
+      var w = Math.floor(rot / W);
       if (w !== lastWedge) { lastWedge = w; flick = 1; sfx.spin(); }
       var fl = $('flap');
       if (fl) fl.setAttribute('transform', 'translate(0,-102) rotate(' + (-28 * flick).toFixed(1) + ')');
@@ -677,27 +787,36 @@
   scenes.cover = {
     render: function () {
       var d = scene.data;
-      var c = CATS[d.cat];
+      var c = game.cats[d.cat];
       var t = game.teams[game.turn];
-      var pack = t.pack === 'kids' ? 1 : 0;
-      return '<div class="screen cover">' + catPill(c, true) +
+      var pi = G.packIndex(t.pack);
+      var who = G.describer(game, game.turn);
+      var head = d.control
+        ? '<div class="ctlhead">CONTROL ROUND</div>'
+        : catPill(c, true);
+      return '<div class="screen cover">' + head +
         '<div class="l1">Pass the remote to the describer</div>' +
         '<div class="l2">' + teamBadge(t, true) + '</div>' +
-        (d.cat === 5 ? '<div class="allplay">ALL PLAY! Every team can shout answers</div>' : '') +
+        (who ? '<div class="who">Player ' + who + ' describes</div>' : '') +
+        (d.control
+          ? '<div class="allplay">One word. Get it and ' + esc(t.name) + ' win! Every team can shout.</div>'
+          : (c.id === 'random' ? '<div class="allplay">ALL PLAY! Every team can shout answers</div>' : '')) +
         '<div class="look">' + ic('eyeOff') + 'Everyone else: turn away from the TV!</div>' +
-        '<div class="packsel">Words<span class="val">' + ic('chevL') + G.PACKS[pack].name + ic('chevR') + '</span></div>' +
+        '<div class="packsel">Words<span class="val">' + ic('chevL') + G.PACKS[pi].name + ic('chevR') + '</span></div>' +
         hint([K('OK') + 'Start when everyone is looking away', KI('chevL') + KI('chevR') + 'Change words']) + '</div>';
     },
+    after: function () { if (scene.data.fromSquare || scene.data.control) sfx.reveal(); },
     key: function (k) {
       var t = game.teams[game.turn];
       if (k === 'left' || k === 'right') {
-        t.pack = t.pack === 'kids' ? 'adult' : 'kids';
+        var n = G.PACKS.length;
+        t.pack = G.PACKS[(G.packIndex(t.pack) + (k === 'right' ? 1 : n - 1)) % n].id;
         cfg.packs[game.turn] = t.pack;
         saveCfg();
         sfx.move();
         render();
       } else if (k === 'ok') {
-        go('count', { cat: scene.data.cat, n: 3 });
+        go('count', { cat: scene.data.cat, n: 3, control: scene.data.control });
       }
     },
     tap: function () { this.key('ok'); }
@@ -716,7 +835,7 @@
   }
   scenes.count = {
     render: function () {
-      var c = CATS[scene.data.cat];
+      var c = game.cats[scene.data.cat];
       return '<div class="screen count">' + catPill(c, false) +
         '<div class="ringbox"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="44"/>' +
         '<circle class="arc" id="carc" cx="50" cy="50" r="44" transform="rotate(-90 50 50)"/></svg>' +
@@ -740,18 +859,17 @@
       later(countStep, ms(850));
     } else {
       sfx.go();
-      startTurn(d.cat);
+      startTurn(d.cat, d.control);
     }
   }
 
   // ------------------------------------------------------------------ describing
   var RING = 276.46; // circumference of the timer ring (radius 44)
 
-  function startTurn(cat) {
-    var t = game.teams[game.turn];
+  function startTurn(cat, control) {
     var d = {
       cat: cat, team: game.turn, left: game.secs, last: performance.now(),
-      word: bank.next(t.pack, CATS[cat].id),
+      word: nextWord(game.turn, cat), control: !!control,
       got: [], skipped: [], events: [], over: false, pick: null, lastShown: game.secs
     };
     go('turn', d);
@@ -774,16 +892,16 @@
   scenes.turn = {
     render: function () {
       var d = scene.data;
-      var c = CATS[d.cat];
+      var c = game.cats[d.cat];
       var t = game.teams[d.team];
       return '<div class="screen turn">' +
-        '<div class="tl"><div>' + catPill(c, false) + '</div><div>' + teamBadge(t) + '</div></div>' +
+        '<div class="tl"><div>' + (d.control ? '<span class="ctlpill">CONTROL</span>' : catPill(c, false)) + '</div><div>' + teamBadge(t) + '</div></div>' +
         '<div class="timer" id="timer"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="44"/>' +
         '<circle class="arc" id="arc" cx="50" cy="50" r="44" transform="rotate(-90 50 50)" stroke-dasharray="' + RING + '" stroke-dashoffset="0"/></svg>' +
         '<div class="num" id="num">' + game.secs + '</div></div>' +
         '<div class="wordwrap"><div class="wordcard" id="word" style="' + cardBg(c, true) + ';font-size:' + wordSize(d.word.length) + 'rem">' + esc(d.word) + '</div></div>' +
         '<div class="turnfoot"><div class="got">' + ic('check') + '<span id="got">' + d.got.length + '</span></div>' +
-        '<div class="keys">' + K('OK') + (d.cat === 5 ? 'Someone got it' : 'Got it') + '<span class="sep"></span>' + KI('chevD') + 'Skip</div></div>' +
+        '<div class="keys">' + K('OK') + (isAll(d.cat) ? 'Someone got it' : 'Got it') + '<span class="sep"></span>' + KI('chevD') + 'Skip</div></div>' +
         (d.pick ? pickerHtml(d) : '') + '</div>';
     },
     after: function () { paintTimer(); },
@@ -799,13 +917,14 @@
         } else if (k === 'ok') {
           var who = d.pick.sel;
           d.pick = null;
+          if (d.control) { endControlTurn(who); return; }
           scoreWord(who);
           render();
         }
         return;
       }
       if (k === 'ok') {
-        if (d.cat === 5) { d.pick = { sel: d.team }; render(); }
+        if (isAll(d.cat)) { d.pick = { sel: d.team }; render(); }
         else scoreWord(d.team);
       } else if (k === 'down') {
         skipWord();
@@ -829,8 +948,7 @@
   };
   function newWord(kind) {
     var d = scene.data;
-    var t = game.teams[d.team];
-    d.word = bank.next(t.pack, CATS[d.cat].id);
+    d.word = nextWord(d.team, d.cat);
     var el = $('word');
     if (!el) return;
     el.textContent = d.word;
@@ -865,12 +983,166 @@
     el.textContent = 'TIME\'S UP!';
     document.body.appendChild(el);
     later(function () {
-      go('result', {
-        team: d.team, cat: d.cat, got: d.got, skipped: d.skipped, events: d.events,
-        pts: d.got.length, max: d.got.length + d.skipped.length
-      });
+      if (d.control) { go('control', { team: d.team, got: -1, word: d.word }); return; }
+      var res = {
+        team: d.team, cat: d.cat, allPlay: isAll(d.cat), got: d.got, skipped: d.skipped, events: d.events,
+        pts: d.got.length, max: d.got.length + d.skipped.length, steal: -1, stealWord: ''
+      };
+      // One last chance for a rival team: guess the word that was on screen. (All Play already lets everyone guess.)
+      if (game.opts.steal && !res.allPlay && game.teams.length > 1) go('steal', { res: res, word: d.word, sel: 0 });
+      else go('result', res);
     }, ms(1400));
   }
+  // Someone got the Control word (or nobody did and time ran out).
+  function endControlTurn(who) {
+    var d = scene.data;
+    d.over = true;
+    sfx.ding();
+    go('control', { team: d.team, got: who, word: d.word });
+  }
+
+  // ------------------------------------------------------------------ bonus spin (spin squares)
+  var BONUS_TILES = { f2: ['+2', 'Forward'], f3: ['+3', 'Forward'], b2: ['-2', 'Rival back'], b3: ['-3', 'Rival back'], no: ['X', 'No luck'] };
+  scenes.bonus = {
+    render: function () {
+      var d = scene.data, t = game.teams[d.team], i, tiles = '', msg = '', sub = '';
+      for (i = 0; i < G.BONUS.length; i++) {
+        var tt = BONUS_TILES[G.BONUS[i].id];
+        tiles += '<div class="btile' + (d.hi === i ? ' hi' : '') + (d.phase === 'landed' && d.hi !== i ? ' dim' : '') + '" id="bt' + i + '"><span class="bn">' + tt[0] + '</span><span class="bc">' + tt[1] + '</span></div>';
+      }
+      if (d.phase === 'ready') sub = hint([K('OK') + 'Spin']);
+      else if (d.phase === 'landed') {
+        var b = G.BONUS[d.b], rivals = G.rivals(game, d.team);
+        if (b.who === 'self') {
+          msg = '<b>' + esc(t.name) + '</b> jump forward ' + b.d + ' squares!';
+          sub = hint([K('OK') + 'Carry on']);
+        } else if (b.who === 'other' && rivals.length > 1) {
+          var chipsHtml = '';
+          for (i = 0; i < rivals.length; i++) chipsHtml += teamBadge(game.teams[rivals[i]], false, d.sel === i);
+          msg = 'Send which rival back ' + (-b.d) + '?<div class="chips">' + chipsHtml + '</div>';
+          sub = hint([KI('chevL') + KI('chevR') + 'Choose', K('OK') + 'Confirm']);
+        } else if (b.who === 'other' && rivals.length === 1) {
+          msg = '<b>' + esc(game.teams[rivals[0]].name) + '</b> go back ' + (-b.d) + ' squares!';
+          sub = hint([K('OK') + 'Carry on']);
+        } else if (b.who === 'other') {
+          msg = 'No rival can be sent back, so nothing happens.';
+          sub = hint([K('OK') + 'Carry on']);
+        } else {
+          msg = 'No luck this time.';
+          sub = hint([K('OK') + 'Carry on']);
+        }
+      }
+      return '<div class="screen bonus"><div class="bhead">' + ic('refresh') + 'Spin square!</div>' + teamBadge(t, true) +
+        '<div class="btiles">' + tiles + '</div><div class="bmsg">' + (msg || '&nbsp;') + '</div>' + sub + '</div>';
+    },
+    key: function (k) {
+      var d = scene.data;
+      if (d.phase === 'ready' && k === 'ok') { startBonusSpin(); return; }
+      if (d.phase !== 'landed') return;
+      var b = G.BONUS[d.b], rivals = G.rivals(game, d.team);
+      if (b.who === 'other' && rivals.length > 1 && (k === 'left' || k === 'right')) {
+        d.sel = (d.sel + (k === 'right' ? 1 : rivals.length - 1)) % rivals.length;
+        sfx.move();
+        render();
+      } else if (k === 'ok') {
+        finishBonus(b.who === 'other' ? rivals[rivals.length > 1 ? d.sel : 0] : -1);
+      }
+    },
+    tap: function () { this.key('ok'); }
+  };
+  function startBonusSpin() {
+    var d = scene.data, n = G.BONUS.length;
+    d.phase = 'spinning';
+    d.b = G.pickBonus();
+    d.sel = 0;
+    var start = Math.floor(Math.random() * n), i = 0, steps = 15 + ((d.b - start + n * 4) % n);
+    var sub = document.querySelector('.bonus .hint');
+    if (sub) sub.innerHTML = '&nbsp;';
+    function tick() {
+      d.hi = (start + i) % n;
+      for (var j = 0; j < n; j++) {
+        var el = $('bt' + j);
+        if (el) el.className = 'btile' + (j === d.hi ? ' hi' : '');
+      }
+      sfx.spin();
+      if (i >= steps) {
+        d.phase = 'landed';
+        sfx.reveal();
+        render();
+        return;
+      }
+      i++;
+      later(tick, ms(60 + i * i * 1.1));
+    }
+    tick();
+  }
+  function finishBonus(target) {
+    var d = scene.data, before = [], i;
+    for (i = 0; i < game.teams.length; i++) before.push(game.teams[i].pos);
+    G.applyBonus(game, d.team, d.b, target);
+    go('board', { shown: before, moves: true, ready: false, bonusQueue: d.queue });
+  }
+
+  // ------------------------------------------------------------------ steal the last word
+  scenes.steal = {
+    options: function () {
+      var out = [-1];
+      for (var i = 0; i < game.teams.length; i++) if (i !== scene.data.res.team) out.push(i);
+      return out;
+    },
+    render: function () {
+      var d = scene.data, c = game.cats[d.res.cat], opts = this.options(), chipsHtml = '', i;
+      for (i = 0; i < opts.length; i++) {
+        chipsHtml += opts[i] < 0
+          ? '<span class="tb none' + (d.sel === i ? ' focus' : '') + '"><span class="e">' + ic('chevR') + '</span>No one</span>'
+          : teamBadge(game.teams[opts[i]], false, d.sel === i);
+      }
+      return '<div class="screen steal"><div class="stealhead">' + ic('medal') + 'Steal the last word!</div>' +
+        '<div class="stealsub">Rival teams: you get <b>one guess</b>. Keep looking away from the screen.</div>' +
+        '<div class="wordcard small" style="' + cardBg(c, true) + '">' + esc(d.word) + '</div>' +
+        '<div class="stealq">Who guessed it?</div><div class="chips">' + chipsHtml + '</div>' +
+        hint([KI('chevL') + KI('chevR') + 'Choose', K('OK') + 'Confirm']) + '</div>';
+    },
+    key: function (k) {
+      var d = scene.data, n = this.options().length;
+      if (k === 'left' || k === 'right') { d.sel = (d.sel + (k === 'right' ? 1 : n - 1)) % n; sfx.move(); render(); }
+      else if (k === 'ok') {
+        var who = this.options()[d.sel];
+        d.res.steal = who;
+        d.res.stealWord = who >= 0 ? d.word : '';
+        if (who >= 0) sfx.ding();
+        go('result', d.res);
+      }
+    },
+    click: function (i) { scene.data.sel = i; this.key('ok'); }
+  };
+
+  // ------------------------------------------------------------------ the Control round result
+  scenes.control = {
+    render: function () {
+      var d = scene.data, t = game.teams[d.team], title, sub, icon;
+      if (d.got === d.team) { title = 'Control won!'; sub = esc(t.name) + ' got the word and win the game!'; icon = 'trophy'; }
+      else if (d.got >= 0) {
+        title = 'Stolen!';
+        sub = esc(game.teams[d.got].name) + ' shouted it first, so they take the next turn. ' + esc(t.name) + ' stay on the finish.';
+        icon = 'medal';
+      } else { title = 'Nobody got it'; sub = esc(t.name) + ' stay on the finish and try again next turn.'; icon = 'clock'; }
+      return '<div class="screen ctlres"><div class="uico">' + ic(icon) + '</div><h1>' + title + '</h1>' +
+        (d.got >= 0 ? '<div class="who">' + teamBadge(game.teams[d.got], true) + '</div>' : '') +
+        '<div class="usub">' + sub + '</div><div class="ctlword">The word was <b>' + esc(d.word) + '</b></div>' +
+        hint([K('OK') + 'Continue']) + '</div>';
+    },
+    key: function (k) {
+      if (k !== 'ok') return;
+      var d = scene.data;
+      G.applyControl(game, d.team, d.got);
+      var shown = [];
+      for (var i = 0; i < game.teams.length; i++) shown.push(game.teams[i].pos);
+      if (game.winner >= 0) go('winner', { f: 0 });
+      else go('board', { shown: shown, ready: true });
+    },
+    tap: function () { this.key('ok'); }
+  };
 
   // ------------------------------------------------------------------ results
   // Word chips for the results. Only as many as fit (by letters used), then "+N more".
@@ -890,7 +1162,7 @@
     render: function () {
       var d = scene.data;
       var t = game.teams[d.team];
-      var allPlay = d.cat === 5;
+      var allPlay = d.allPlay;
       var mid;
       if (allPlay) {
         var counts = [], i;
@@ -906,13 +1178,14 @@
           '<div class="sqs">' + (d.pts === 1 ? 'square' : 'squares') + ' forward</div>';
       }
       return '<div class="screen result"><h1>' + ic('clock') + 'Time\'s up!</h1>' + teamBadge(t) + mid +
+        (d.steal >= 0 ? '<div class="stolen">' + teamBadge(game.teams[d.steal], 'small') + 'stole <b>' + esc(d.stealWord) + '</b> and moves 1 square</div>' : '') +
         '<div class="lists"><div class="col"><h3>Got it (' + d.got.length + ')</h3>' + chips(d.got, 'ok', 170) + '</div>' +
         '<div class="col"><h3>Skipped (' + d.skipped.length + ')</h3>' + chips(d.skipped, 'no', 170) + '</div></div>' +
         hint((allPlay ? [] : [KI('chevL') + KI('chevR') + 'Change the score']).concat([K('OK') + 'Continue'])) + '</div>';
     },
     key: function (k) {
       var d = scene.data;
-      if (d.cat !== 5 && (k === 'left' || k === 'right')) {
+      if (!d.allPlay && (k === 'left' || k === 'right')) {
         var np = d.pts + (k === 'right' ? 1 : -1);
         if (np >= 0 && np <= d.max) { d.pts = np; sfx.move(); render(); }
       } else if (k === 'ok') {
@@ -924,13 +1197,20 @@
   function finishTurn() {
     var d = scene.data;
     var events = d.events;
-    if (d.cat !== 5) {
+    if (!d.allPlay) {
       events = [];
       for (var i = 0; i < d.pts; i++) events.push(d.team);
+      if (d.steal >= 0) events.push(d.steal);
     }
     var before = G.applyEvents(game, events);
+    G.countTurn(game, d.team);
     if (game.winner < 0) G.nextTurn(game);
-    go('board', { shown: before, moves: true, ready: false });
+    // Teams that moved and now stand on a spin square get a bonus spin once the tokens have finished moving.
+    var queue = [];
+    for (var j = 0; j < game.teams.length; j++) {
+      if (game.teams[j].pos !== before[j] && G.isSpinSquare(game, game.teams[j].pos)) queue.push(j);
+    }
+    go('board', { shown: before, moves: true, ready: false, bonusQueue: queue });
   }
 
   // ------------------------------------------------------------------ winner

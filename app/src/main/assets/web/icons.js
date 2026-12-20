@@ -27,6 +27,17 @@
       '<path d="M50 3c.9 6.5 3.2 9 9.5 10-6.3 1-8.6 3.500-9.5 10-.9-6.500-3.200-9-9.500-10C46.800 12 49.100 9.500 50 3z" fill="currentColor"/>' +
       '<path d="M49 40c.8 5.500 2.800 7.500 8 8.500-5.200 1-7.200 3-8 8.500-.8-5.500-2.800-7.500-8-8.500 5.200-1 7.200-3 8-8.500z" fill="currentColor"/>',
 
+    world: '<circle cx="32" cy="32" r="26" fill="currentColor"/>' +
+      '<g fill="none" stroke="#000" stroke-opacity=".36" stroke-width="2.8" stroke-linecap="round">' +
+      '<ellipse cx="32" cy="32" rx="11" ry="26"/><path d="M6 32h52M10 19h44M10 45h44M32 6v52"/></g>',
+    food: '<path d="M16 5v15a8 8 0 0 0 16 0V5M24 5v54" ' + LINE + ' stroke-width="5.500"/>' +
+      '<path d="M46 59V5c-9 4-12 16-12 27h12" fill="currentColor" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>',
+    telly: '<path d="M22 6l10 9 10-9" ' + LINE + ' stroke-width="4.500"/>' +
+      '<rect x="5" y="15" width="54" height="38" rx="8" fill="currentColor"/>' +
+      '<rect x="11" y="21" width="34" height="26" rx="4" fill="#000" fill-opacity=".34"/>' +
+      '<g ' + DARK + '><circle cx="52" cy="26" r="2.800"/><circle cx="52" cy="35" r="2.800"/></g>' +
+      '<path d="M17 58h30" ' + LINE + ' stroke-width="4.500"/>',
+
     // ---- teams
     syrup: '<path d="M32 4C32 4 12 27 12 41c0 12 8.500 19 20 19s20-7 20-19C52 27 32 4 32 4z" fill="currentColor"/>' +
       '<path d="M21 41c0 6.500 3.500 11 9 13" ' + LINE.replace('currentColor', '#000') + ' stroke-opacity=".3" stroke-width="4"/>',

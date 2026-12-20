@@ -9,8 +9,10 @@ This is an independent game with its own name and its own word lists. It is not 
 
 ## How to play
 
-1. **Spin the wheel.** It picks the category: Object, Nature, Action, Sport & Hobbies, Person, or **All Play**.
+1. **Spin the wheel.** It picks the category. There are nine: Object, Person, Action, Nature, World, Sport & Hobbies,
+   Food & Drink, Telly & Films, and **All Play**. (Or play the classic six: Person, World, Object, Action, Nature, All Play.)
 2. **Pass the remote** to the describer. **Everyone else turns away from the TV**, because the word is shown on the screen.
+   Switch on **Players per team** and it tells you whose turn it is to describe, so everybody takes a go.
 3. **Describe it.** Don't say the word or any part of it, don't spell it, no rhymes or "sounds like", no gestures.
    **OK** = got it, **down** = skip (free, but you can't go back to it).
 4. When the buzzer goes, the results screen shows what you got and skipped. If someone cheated or a button was pressed
@@ -19,14 +21,32 @@ This is an independent game with its own name and its own word lists. It is not 
 **All Play:** every team can shout answers. When the describer presses OK, they choose which team got it, and the
 timer pauses while they do.
 
-**Words:** two packs, grown-up and kids'. On the "pass the remote" screen press **left/right** to switch the pack for
-that team (it's remembered). A child's turn can use the kids' words while an adult team uses the grown-up ones.
+**Spin squares:** a few squares on the board carry a spin arrow. Finish a turn on one and you spin for a bonus: jump
+forward 2 or 3, send a rival back 2 or 3 (you choose which, if there are several), or no luck. Bonuses never carry you
+onto the finish, so the last square always has to be earned with words.
+
+**The Control round:** reaching the flag doesn't win by itself. On its next turn the team on the flag gets one All Play
+word. If it gets it, it wins. If another team shouts it first, that team plays next. If nobody does, the team stays on
+the flag and tries again. Switch it off for a plain race to the finish.
+
+**Steal the last word** (off by default): when time runs out, a rival team gets one guess at the word on screen. A right
+guess moves them one square.
+
+**Category from the square** (instead of the wheel): every square has a category colour, and a team plays whichever
+category it is standing on.
+
+All of these are on the **More options** page in setup.
+
+**Words:** three packs: grown-up, kids' and Brainy (trickier words). On the "pass the remote" screen press
+**left/right** to switch the pack for that team (it's remembered). A child's turn can use the kids' words while an adult
+team uses the grown-up ones. There are several thousand words in all, spread over the nine categories.
 
 2 to 4 teams. The board is 20, 30 or 40 squares, and the turn timer is 30, 60 or 90 seconds.
 
-**Sound:** a bouncy marimba tune plays on the menus, the board and the results. While a team is describing there is only a
-soft tick-tock, which speeds up for the last 10 seconds. The Sound row in setup switches between music and effects,
-effects only, and off.
+**Sound:** four songs (a sunny marimba tune, a funky one, a disco one and an island one) play on the menus, the board
+and the results, and a different one comes back after every turn. While a team is describing there is only a soft
+tick-tock. In the last 10 seconds it builds: it speeds up, climbs in pitch and gets busier until the buzzer. The Sound row
+in setup switches between music and effects, effects only, and off.
 
 ## Installing on the TV
 
@@ -60,10 +80,10 @@ The app is a thin Android shell (`MainActivity.java`, plus `Updater.java` for in
 
 | File | What it does |
 | --- | --- |
-| `game.js` | The rules: teams, moving along the board, the wheel, and the word bank that never repeats a word |
+| `game.js` | The rules: teams, the board, the wheel and categories, spin squares, the Control round, and the word bank that never repeats a word |
 | `ui.js` | The screens, the remote control keys, sound effects, and the timer |
 | `icons.js` | Every icon (categories, teams, arrows, logo, trophy), drawn as small SVGs. There are no emojis and no image files |
-| `music.js` | The background music, made on the spot with the browser's audio (no sound files) |
+| `music.js` | The four songs and the tick-tock build-up, made on the spot with the browser's audio (no sound files) |
 | `words.js` | The word lists |
 | `style.css` | How it looks: a dark espresso backdrop, one gold accent, soft shadows (sized for a 1080p TV, scales to any size) |
 | `fonts.css` | The Montserrat font, embedded in the app so it looks the same on every TV (see Credits) |
@@ -71,13 +91,13 @@ The app is a thin Android shell (`MainActivity.java`, plus `Updater.java` for in
 The remote's BACK button goes to the game first (`window.wo.onBack()`): it closes boxes, goes back a screen, or asks
 "Stop this game?", and only leaves the app from the main menu.
 
-Settings (teams, board length, timer, sound, each team's word pack) and which words have already been used are
+Settings (teams, board length, timer, sound, the game options, each team's word pack) and which words have already been used are
 remembered on the TV, so a new game doesn't start with the same words.
 
 ### Changing the words
 
-Edit `words.js`. Each category is one string with words separated by `|`. Keep every word unique within its pack and
-under about 30 letters. `node tests/game.test.js` checks the counts and finds duplicates.
+Edit `words.js`. Each pack has nine categories, and each category is one string with words separated by `|`. Keep every
+word unique within its pack, plain letters only (no accents or symbols), and under about 30 letters. `node tests/game.test.js` checks the counts and finds duplicates.
 
 ## Working on it without a TV
 
@@ -104,6 +124,5 @@ License 1.1 (`licenses/OFL-Montserrat.txt`).
 
 ## Ideas for later
 
-- Show the word on the describer's phone instead of the TV, so nobody has to turn away
-- A "last word" grace period when the timer ends
+- Show the word on the describer's phone instead of the TV, so nobody has to turn away, and name the teams from the phone
 - A choice of skip rules (limited skips, or skipping costs a point)
