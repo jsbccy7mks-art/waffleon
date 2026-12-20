@@ -20,8 +20,9 @@ import android.webkit.WebViewClient;
  * Waffle On for Android TV.
  *
  * The app is a thin shell: it shows the game's web page (everything under assets/web) in a WebView.
- * The whole game, music included, lives in the web files. The only thing the shell adds is the updater
- * (Updater.java), which the menu calls to fetch new versions from GitHub.
+ * The whole game, music included, lives in the web files. The shell adds two things: the updater (Updater.java),
+ * which the menu calls to fetch new versions from GitHub, and the phone connection (Phone.java), which lets phones
+ * on the same Wi-Fi show the describer's word.
  */
 public class MainActivity extends Activity {
 
@@ -30,6 +31,7 @@ public class MainActivity extends Activity {
 
     private WebView webView;
     private Updater updater;
+    private Phone phone;
     private boolean destroyed;
 
     @Override
@@ -45,6 +47,8 @@ public class MainActivity extends Activity {
         configure(webView);
         updater = new Updater(this, webView);
         webView.addJavascriptInterface(updater, "WaffleNative");
+        phone = new Phone(this, webView);
+        webView.addJavascriptInterface(phone, "WafflePhone");
         setContentView(webView);
         webView.requestFocus();
         goImmersive();
@@ -159,6 +163,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         destroyed = true;
         if (updater != null) updater.stop();
+        if (phone != null) phone.stop();
         if (webView != null) {
             ViewGroup parent = (ViewGroup) webView.getParent();
             if (parent != null) parent.removeView(webView);

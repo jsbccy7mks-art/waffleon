@@ -48,6 +48,23 @@ and the results, and a different one comes back after every turn. While a team i
 tick-tock. In the last 10 seconds it builds: it speeds up, climbs in pitch and gets busier until the buzzer. The Sound row
 in setup switches between music and effects, effects only, and off.
 
+## Using phones (Android TV app)
+
+Open **Phones** in the main menu. The TV shows a QR code. Scan it with a phone on the same Wi-Fi and the phone opens a
+small page served by the TV itself: nothing is installed on the phone and nothing goes through the internet.
+
+- **Word on the phone.** On the "pass the remote" screen the describer taps **I'm describing** on their phone, then
+  **Start**. The word appears on their phone with **Got it** and **Skip** buttons (in All Play and the Control round it
+  asks which team got it). The TV hides the word, so nobody has to turn away. If nobody claims the turn, or a phone drops
+  out, the word shows on the TV as usual; press **up** on the remote to bring it back during a turn. Switch this off with
+  **Word on the phone** on the Phones screen.
+- **Team names.** Anyone connected can type team names on their phone. They are remembered.
+
+How it works: `Phone.java` and `PhoneServer.java` run a tiny web server on port 8765 (or the next free one) only after the
+Phones screen has been opened. Every request needs the 4-digit key that is in the QR code. The phone page is
+`app/src/main/assets/phone/index.html`, and `qr.js` draws the code. The server has no Android parts, so it can be tested
+on a normal computer. If the TV is not on a network the screen says so instead.
+
 ## Installing on the TV
 
 1. Push to `main`. GitHub Actions builds the APK and publishes it as a release (Actions tab, then Releases).
@@ -75,7 +92,7 @@ uses those instead of the hidden draft. Keep `waffleon-release.jks` safe and nev
 
 ## How it works
 
-The app is a thin Android shell (`MainActivity.java`, plus `Updater.java` for in-app updates) that shows a web page in a WebView. The whole game is in
+The app is a thin Android shell (`MainActivity.java`, plus `Updater.java` for in-app updates and `Phone.java` for phones) that shows a web page in a WebView. The whole game is in
 `app/src/main/assets/web`:
 
 | File | What it does |
@@ -83,6 +100,7 @@ The app is a thin Android shell (`MainActivity.java`, plus `Updater.java` for in
 | `game.js` | The rules: teams, the board, the wheel and categories, spin squares, the Control round, and the word bank that never repeats a word |
 | `ui.js` | The screens, the remote control keys, sound effects, and the timer |
 | `icons.js` | Every icon (categories, teams, arrows, logo, trophy), drawn as small SVGs. There are no emojis and no image files |
+| `qr.js` | Draws the QR code for the Phones screen |
 | `music.js` | The four songs and the tick-tock build-up, made on the spot with the browser's audio (no sound files) |
 | `words.js` | The word lists |
 | `style.css` | How it looks: a dark espresso backdrop, one gold accent, soft shadows (sized for a 1080p TV, scales to any size) |
@@ -124,5 +142,4 @@ License 1.1 (`licenses/OFL-Montserrat.txt`).
 
 ## Ideas for later
 
-- Show the word on the describer's phone instead of the TV, so nobody has to turn away, and name the teams from the phone
 - A choice of skip rules (limited skips, or skipping costs a point)

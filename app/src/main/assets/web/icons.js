@@ -58,6 +58,8 @@
       '<circle cx="32" cy="32" r="6.500" fill="#fff" fill-opacity=".9"/>',
 
     // ---- interface
+    phone: '<rect x="17" y="4" width="30" height="56" rx="7" fill="none" stroke="currentColor" stroke-width="5"/>' +
+      '<circle cx="32" cy="50" r="3.200" fill="currentColor"/><path d="M27 12h10" ' + LINE + ' stroke-width="3.500"/>',
     download: '<path d="M32 8v31M18 27l14 14 14-14" ' + LINE + ' stroke-width="7"/><path d="M10 52h44" ' + LINE + ' stroke-width="7"/>',
     refresh: '<path d="M52 32a20 20 0 1 1-6-14.200" ' + LINE + ' stroke-width="6.500"/><path d="M48 6v14H34" ' + LINE + ' stroke-width="6.500"/>',
     check: '<path d="M13 34l13 13 25-30" ' + LINE + ' stroke-width="9"/>',

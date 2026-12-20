@@ -67,7 +67,7 @@
     for (var i = 0; i < cfg.teams; i++) {
       var t = TEAMS[i];
       teams.push({
-        name: t.name, icon: t.icon, color: t.color,
+        name: (cfg.names && typeof cfg.names[i] === 'string' && cfg.names[i]) || t.name, icon: t.icon, color: t.color,
         pos: 0,
         turns: 0,      // turns this team has played, so "Player 2 describes" can rotate
         pack: (cfg.packs && cfg.packs[i]) || 'adult'

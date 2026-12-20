@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a0e08">
+<title>Waffle On</title>
+<style>
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; min-height: 100%; background: #1a0e08; color: #fff4d6; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); background: radial-gradient(120% 70% at 50% 0%, #4a2a12 0%, #1a0e08 70%) no-repeat #1a0e08; min-height: 100vh; }
+#top { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 6px; }
+.logo { font-weight: 900; font-size: 26px; letter-spacing: -0.5px; }
+.logo b { color: #f4b63f; font-weight: 900; }
+#dot { width: 12px; height: 12px; border-radius: 50%; background: #6a5a4a; }
+#dot.on { background: #4ccb6e; box-shadow: 0 0 10px #4ccb6e; }
+main { padding: 8px 20px 28px; max-width: 520px; margin: 0 auto; }
+section { display: none; }
+section.show { display: block; }
+h1 { font-size: 30px; line-height: 1.15; margin: 18px 0 10px; font-weight: 900; }
+p { font-size: 18px; line-height: 1.4; color: #e8d3a8; margin: 8px 0 16px; }
+.team { display: inline-flex; align-items: center; background: rgba(255,255,255,0.08); border-radius: 999px; padding: 6px 16px 6px 8px; font-weight: 800; font-size: 18px; margin: 4px 0 8px; }
+.team i { width: 24px; height: 24px; border-radius: 50%; margin-right: 10px; display: inline-block; }
+button { font: inherit; font-weight: 900; border: 0; border-radius: 20px; color: #2a1508; background: linear-gradient(180deg, #ffdd90, #f4b63f 55%, #dd931f); min-height: 72px; padding: 0 24px; font-size: 24px; width: 100%; margin: 8px 0; box-shadow: 0 6px 0 #9b6410, 0 12px 24px rgba(0,0,0,0.4); }
+button:active { transform: translateY(4px); box-shadow: 0 2px 0 #9b6410; }
+button.grey { background: #3a2518; color: #ffd98a; box-shadow: 0 6px 0 #1f1008, 0 12px 24px rgba(0,0,0,0.4); }
+button:disabled { opacity: 0.45; }
+.names { margin-top: 26px; padding-top: 18px; border-top: 1px solid rgba(255,226,180,0.16); }
+.names h2 { font-size: 20px; margin: 0 0 10px; }
+.nrow { display: flex; align-items: center; margin: 8px 0; }
+.nrow i { width: 26px; height: 26px; border-radius: 50%; margin-right: 12px; flex: none; }
+.nrow input { flex: 1; font: inherit; font-weight: 800; font-size: 20px; color: #fff4d6; background: rgba(255,255,255,0.08); border: 2px solid rgba(255,226,180,0.2); border-radius: 14px; padding: 12px 14px; min-width: 0; }
+.nrow input:focus { outline: 0; border-color: #f4b63f; }
+.small { font-size: 15px; color: #b99a6a; }
+/* the describer's card */
+#v-card .bar { display: flex; align-items: center; justify-content: space-between; margin: 6px 0 4px; }
+.pill { border-radius: 999px; padding: 8px 18px; font-weight: 900; font-size: 18px; color: #2a1508; }
+.clock { font-weight: 900; font-size: 44px; min-width: 70px; text-align: right; font-variant-numeric: tabular-nums; }
+.clock.low { color: #ff6b5e; animation: pulse 0.6s infinite alternate; }
+@keyframes pulse { to { transform: scale(1.12); } }
+#word { margin: 14px 0 12px; border-radius: 26px; padding: 34px 14px; min-height: 230px; display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 900; line-height: 1.05; color: #fff; overflow-wrap: anywhere; text-shadow: 0 3px 0 rgba(0,0,0,0.25); box-shadow: 0 8px 0 rgba(0,0,0,0.3), 0 16px 30px rgba(0,0,0,0.4); }
+#word.flash { animation: pop 0.25s; }
+@keyframes pop { from { transform: scale(0.94); opacity: 0.4; } }
+.pair { display: flex; }
+.pair button { margin: 8px 6px; min-height: 96px; }
+.pair button:first-child { margin-left: 0; }
+.pair button:last-child { margin-right: 0; }
+.chips { display: flex; flex-wrap: wrap; margin: 4px -4px; }
+.chips button { width: auto; flex: 1 1 40%; margin: 4px; min-height: 64px; font-size: 20px; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,0.3); box-shadow: 0 5px 0 rgba(0,0,0,0.35); }
+.count { font-size: 120px; font-weight: 900; text-align: center; color: #f4b63f; margin: 30px 0; }
+#off { display: none; position: fixed; left: 0; right: 0; bottom: 0; background: #7a2a1e; padding: 10px 16px; text-align: center; font-weight: 800; }
+#off.show { display: block; }
+</style>
+</head>
+<body>
+<div id="top"><div class="logo">Waffle <b>On</b></div><div id="dot"></div></div>
+<main>
+  <section id="v-note"><h1 id="note-h">Connecting&hellip;</h1><p id="note-p"></p></section>
+  <section id="v-claim"><div id="claim-team" class="team"></div><h1>Are you describing?</h1><p id="claim-p"></p><button id="b-claim">I'm describing</button></section>
+  <section id="v-ready"><div id="ready-team" class="team"></div><h1>You're the describer!</h1><p>Wait until everyone else is looking away from the TV, then press Start. The word will appear on this phone.</p><button id="b-start">Start</button><button id="b-not" class="grey">Not me</button></section>
+  <section id="v-count"><div class="count" id="count">3</div><h1 style="text-align:center">Get ready!</h1></section>
+  <section id="v-card">
+    <div class="bar"><span class="pill" id="c-cat"></span><span class="clock" id="c-clock"></span></div>
+    <div class="small" id="c-team"></div>
+    <div id="word"></div>
+    <div id="c-single" class="pair"><button class="grey" id="b-skip">Skip</button><button id="b-got">Got it</button></div>
+    <div id="c-multi" style="display:none"><p style="margin:0">Who got it?</p><div class="chips" id="chips"></div><button class="grey" id="b-skip2" style="min-height:64px">Skip</button></div>
+    <p class="small" style="text-align:center" id="c-got"></p>
+  </section>
+  <div class="names" id="names" style="display:none">
+    <h2>Team names</h2>
+    <div id="nrows"></div>
+    <button id="b-save" style="min-height:60px;font-size:20px">Save names</button>
+    <p class="small">Leave a box empty to use the team's normal name.</p>
+  </div>
+</main>
+<div id="off">Lost the connection to the TV. Trying again&hellip;</div>
+<script>
+(function () {
+  'use strict';
+  function q(name) {
+    var m = new RegExp('[?&]' + name + '=([^&]*)').exec(location.search);
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+  var KEY = q('k');
+  var ID = '';
+  try { ID = sessionStorage.getItem('wo_id') || ''; } catch (e) { ID = ''; }
+  if (!ID) {
+    ID = 'p';
+    for (var i = 0; i < 9; i++) ID += 'abcdefghjkmnpqrstuvwxyz23456789'.charAt(Math.floor(Math.random() * 31));
+    try { sessionStorage.setItem('wo_id', ID); } catch (e) { /* the id just lasts for this page */ }
+  }
+  var BASE = '?k=' + encodeURIComponent(KEY) + '&id=' + ID;
+  function $(id) { return document.getElementById(id); }
+
+  var ver = 0, st = {}, fails = 0, online = false, busy = false, lastWord = null, lastView = '';
+  var dirty = {};
+
+  function show(view) {
+    var ids = ['v-note', 'v-claim', 'v-ready', 'v-count', 'v-card'];
+    for (var i = 0; i < ids.length; i++) $(ids[i]).className = ids[i] === 'v-' + view ? 'show' : '';
+  }
+  function teamChip(el, t) {
+    el.textContent = '';
+    var dot = document.createElement('i');
+    dot.style.background = t.c || '#f4b63f';
+    el.appendChild(dot);
+    el.appendChild(document.createTextNode(t.n || ''));
+  }
+  function note(h, p) { $('note-h').textContent = h; $('note-p').textContent = p || ''; show('note'); }
+  function post(cmd) {
+    cmd.id = ID;
+    if (navigator.vibrate) { try { navigator.vibrate(18); } catch (e) { /* no buzz is fine */ } }
+    busy = true;
+    setTimeout(function () { busy = false; paintButtons(); }, 450);
+    paintButtons();
+    fetch('/c' + BASE, { method: 'POST', body: JSON.stringify(cmd), cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j && typeof j.v === 'number') { ver = j.v; st = j.s || {}; online = true; render(); } })
+      .catch(function () { /* the next poll sorts it out */ });
+  }
+  function paintButtons() {
+    var ids = ['b-got', 'b-skip', 'b-skip2'];
+    for (var i = 0; i < ids.length; i++) $(ids[i]).disabled = busy;
+    var chips = $('chips').getElementsByTagName('button');
+    for (var j = 0; j < chips.length; j++) chips[j].disabled = busy;
+  }
+
+  var NAMES_OK = { menu: 1, setup: 1, phone: 1, board: 1, result: 1, winner: 1, how: 1, update: 1, spin: 0, bonus: 0, steal: 0, control: 1 };
+  function renderNames(canEdit) {
+    var box = $('names'), teams = st.teams || [];
+    if (!canEdit || !teams.length) { box.style.display = 'none'; return; }
+    box.style.display = 'block';
+    var rows = $('nrows');
+    while (rows.children.length > teams.length) rows.removeChild(rows.lastChild);
+    for (var i = 0; i < teams.length; i++) {
+      var row = rows.children[i];
+      if (!row) {
+        row = document.createElement('div');
+        row.className = 'nrow';
+        row.innerHTML = '<i></i><input type="text" maxlength="16" autocomplete="off" autocapitalize="words">';
+        (function (n) { row.lastChild.addEventListener('input', function () { dirty[n] = true; }); })(i);
+        rows.appendChild(row);
+      }
+      row.firstChild.style.background = teams[i].c || '#f4b63f';
+      var inp = row.lastChild;
+      inp.placeholder = teams[i].d || '';
+      if (!dirty[i] && document.activeElement !== inp) inp.value = teams[i].custom ? teams[i].n : '';
+    }
+  }
+  function saveNames() {
+    var inputs = $('nrows').getElementsByTagName('input'), names = [];
+    for (var i = 0; i < inputs.length; i++) names.push(inputs[i].value);
+    dirty = {};
+    post({ c: 'names', names: names });
+    $('b-save').textContent = 'Saved!';
+    setTimeout(function () { $('b-save').textContent = 'Save names'; }, 1400);
+  }
+
+  function fitWord(el, text) {
+    var len = text.length, base = Math.min(window.innerWidth * 0.16, 74);
+    var f = len <= 7 ? 1 : (len <= 11 ? 0.82 : (len <= 16 ? 0.66 : (len <= 22 ? 0.54 : 0.44)));
+    el.style.fontSize = Math.round(base * f) + 'px';
+  }
+
+  function render() {
+    $('dot').className = online ? 'on' : '';
+    $('off').className = (!online && ver > 0) || fails > 2 ? 'show' : '';
+    var s = st, sc = s.sc || '', mine = !!s.cl && s.cl === ID, view = 'note', canEdit = false;
+    var teams = s.teams || [], team = teams[s.tm] || { n: '', c: '#f4b63f' };
+    if (!sc) { note('Connecting\u2026', 'Waiting for the TV.'); renderNames(false); return; }
+
+    if (sc === 'turn' && s.ph && mine) {
+      view = 'card';
+      show('card');
+      $('c-cat').textContent = s.cn || '';
+      $('c-cat').style.background = s.cc || '#f4b63f';
+      $('c-clock').textContent = s.l;
+      $('c-clock').className = 'clock' + (s.l <= 10 ? ' low' : '');
+      $('c-team').textContent = team.n;
+      var w = $('word');
+      if (w.textContent !== s.w) {
+        w.textContent = s.w || '';
+        fitWord(w, s.w || '');
+        w.className = '';
+        void w.offsetWidth;
+        w.className = 'flash';
+      }
+      w.style.background = s.cc || '#f4b63f';
+      $('c-single').style.display = s.ap ? 'none' : 'flex';
+      $('c-multi').style.display = s.ap ? 'block' : 'none';
+      if (s.ap) {
+        var chips = $('chips');
+        if (chips.children.length !== teams.length || chips.getAttribute('data-sig') !== JSON.stringify(teams)) {
+          chips.textContent = '';
+          chips.setAttribute('data-sig', JSON.stringify(teams));
+          teams.forEach(function (t, i) {
+            var b = document.createElement('button');
+            b.textContent = t.n;
+            b.style.background = t.c;
+            b.onclick = function () { post({ c: 'got', ws: st.ws, t: i }); };
+            chips.appendChild(b);
+          });
+        }
+      }
+      $('c-got').textContent = s.ctl ? 'One word. Get it right!' : (s.g + (s.g === 1 ? ' word' : ' words') + ' so far');
+      paintButtons();
+    } else if (sc === 'turn') {
+      note(s.ph ? 'Someone is describing' : team.n + ' are describing', s.ph ? 'Their word is on their own phone. Look away from it!' : 'The word is on the TV.');
+    } else if (sc === 'count' && mine) {
+      show('count');
+      $('count').textContent = s.n || '';
+    } else if (sc === 'cover' && s.cb) {
+      if (mine) {
+        show('ready');
+        teamChip($('ready-team'), team);
+      } else if (s.cl) {
+        note('Someone else is describing', 'They are getting ready for ' + team.n + '.');
+      } else {
+        show('claim');
+        teamChip($('claim-team'), team);
+        $('claim-p').textContent = 'Category: ' + (s.cn || '') + '. Only the person describing should press this.';
+      }
+    } else {
+      canEdit = !!NAMES_OK[sc];
+      var msg = {
+        menu: ['You\u2019re connected', 'Choose Play on the TV to start a game.'],
+        setup: ['You\u2019re connected', 'The game is being set up.'],
+        phone: ['You\u2019re connected', 'Set your team names below.'],
+        board: ['Look at the TV', team.n ? 'Next up: ' + team.n : ''],
+        spin: ['Look at the TV', 'The wheel is spinning!'],
+        cover: ['Pass the remote', 'The describer holds the remote for ' + team.n + '.'],
+        count: ['Get ready', 'The turn is about to start.'],
+        result: ['Time\u2019s up!', 'The results are on the TV.'],
+        bonus: ['Spin square!', 'Look at the TV.'],
+        steal: ['Steal the last word!', 'Look at the TV.'],
+        control: ['Control round', 'Look at the TV.'],
+        winner: ['We have a winner!', 'Look at the TV.']
+      }[sc] || ['You\u2019re connected', 'Look at the TV.'];
+      note(msg[0], msg[1]);
+    }
+    renderNames(canEdit);
+    lastView = view;
+  }
+
+  function poll() {
+    var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 8000) : 0;
+    fetch('/s' + BASE + '&v=' + ver, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { if (!r.ok) throw new Error('bad'); return r.json(); })
+      .then(function (j) {
+        clearTimeout(timer);
+        fails = 0; online = true;
+        if (j && typeof j.v === 'number' && j.v !== ver) { ver = j.v; st = j.s || {}; }
+        render();
+        poll();
+      })
+      .catch(function () {
+        clearTimeout(timer);
+        fails++; online = false;
+        render();
+        setTimeout(poll, 1000);
+      });
+  }
+
+  $('b-claim').onclick = function () { post({ c: 'claim' }); };
+  $('b-start').onclick = function () { post({ c: 'start' }); };
+  $('b-not').onclick = function () { post({ c: 'unclaim' }); };
+  $('b-got').onclick = function () { post({ c: 'got', ws: st.ws }); };
+  $('b-skip').onclick = function () { post({ c: 'skip', ws: st.ws }); };
+  $('b-skip2').onclick = function () { post({ c: 'skip', ws: st.ws }); };
+  $('b-save').onclick = saveNames;
+  render();
+  poll();
+})();
+</script>
+</body>
+</html>

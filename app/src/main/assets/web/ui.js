@@ -21,8 +21,14 @@
 
   var cfg = {
     teams: 2, track: 30, secs: 60, sound: true, music: true, packs: ['adult', 'adult', 'adult', 'adult'],
-    cats: 'all', pick: 'wheel', spin: true, control: true, steal: false, players: 0
+    cats: 'all', pick: 'wheel', spin: true, control: true, steal: false, players: 0,
+    names: ['', '', '', ''], phoneCard: true
   };
+  // A team name typed on a phone: letters, numbers and a few marks, 16 at most.
+  function cleanName(v) {
+    v = String(v === null || v === undefined ? '' : v).replace(/[^A-Za-z0-9 '&!.\-\u00C0-\u017F]/g, '').replace(/\s+/g, ' ').replace(/^ | $/g, '');
+    return v.slice(0, 16);
+  }
   function validPack(id) {
     for (var i = 0; i < G.PACKS.length; i++) if (G.PACKS[i].id === id) return true;
     return false;
@@ -42,6 +48,8 @@
     if (typeof s.control === 'boolean') cfg.control = s.control;
     if (typeof s.steal === 'boolean') cfg.steal = s.steal;
     if (G.PLAYERS.indexOf(s.players) >= 0) cfg.players = s.players;
+    if (Array.isArray(s.names)) for (var j = 0; j < 4; j++) if (typeof s.names[j] === 'string') cfg.names[j] = cleanName(s.names[j]);
+    if (typeof s.phoneCard === 'boolean') cfg.phoneCard = s.phoneCard;
   })();
   function saveCfg() { lsSet('wo_cfg', cfg); }
 
@@ -134,6 +142,7 @@
     var stale = document.querySelectorAll('.timeup');
     for (var i = 0; i < stale.length; i++) stale[i].parentNode.removeChild(stale[i]);
     scene = { name: name, data: data || {} };
+    if (name === 'cover') phone.claim = '';     // a new turn: whoever described last no longer holds the word
     music.setMode(musicMode());
     render();
     // Each new screen fades in. (A plain re-render, such as moving the focus, does not.)
@@ -275,7 +284,8 @@
     var n = scene.name;
     if (n === 'menu') return false;
     if (n === 'how') { go('menu', { f: 1 }); return true; }
-    if (n === 'update') { go('menu', { f: 2 }); return true; }
+    if (n === 'update') { go('menu', { f: menuIndex('upd') }); return true; }
+    if (n === 'phone') { go('menu', { f: menuIndex('phone') }); return true; }
     if (n === 'setup') {
       if (scene.data.page) { scene.data.page = 0; scene.data.f = SETUP.length; render(); }
       else go('menu', { f: 0 });
@@ -337,29 +347,194 @@
   if (NATIVE) setTimeout(function () { if (upd.state === 'idle') NATIVE.check(); }, 2500);
 
   // ------------------------------------------------------------------ menu
+  // The menu's rows: Play and How to play always, Phones and Updates only in the Android app.
+  function menuItems() {
+    var a = ['play', 'how'];
+    if (PHONE) a.push('phone');
+    if (NATIVE) a.push('upd');
+    return a;
+  }
+  function menuIndex(id) { var a = menuItems(), i = a.indexOf(id); return i < 0 ? 0 : i; }
   scenes.menu = {
     render: function () {
-      var f = scene.data.f || 0;
+      var f = scene.data.f || 0, items = menuItems(), rows = '', i;
+      for (i = 0; i < items.length; i++) {
+        var id = items[i], foc = f === i ? ' focus' : '';
+        if (id === 'play') rows += '<div class="mbtn go' + foc + '" data-i="' + i + '"><span>Play</span>' + ic('chevR') + '</div>';
+        else if (id === 'how') rows += '<div class="mbtn' + foc + '" data-i="' + i + '"><span>How to play</span>' + ic('chevR') + '</div>';
+        else if (id === 'phone') rows += '<div class="mbtn upd' + foc + '" data-i="' + i + '"><span>Phones</span><span class="st">' + phoneShort() + '</span></div>';
+        else rows += '<div class="mbtn upd' + foc + (upd.state === 'available' || upd.state === 'ready' ? ' hot' : '') + '" data-i="' + i + '"><span>Updates</span><span class="st">' + updShort() + '</span></div>';
+      }
       return '<div class="screen menu">' +
         '<div class="menu-left"><div class="mark">' + ic('logo') + '</div></div>' +
         '<div class="menu-right">' + logoHtml() + '<div class="tag">Describe it. Don\'t say it!</div>' +
-        '<div class="mbtns">' +
-        '<div class="mbtn go' + (f === 0 ? ' focus' : '') + '" data-i="0"><span>Play</span>' + ic('chevR') + '</div>' +
-        '<div class="mbtn' + (f === 1 ? ' focus' : '') + '" data-i="1"><span>How to play</span>' + ic('chevR') + '</div>' +
-        (NATIVE ? '<div class="mbtn upd' + (f === 2 ? ' focus' : '') + (upd.state === 'available' || upd.state === 'ready' ? ' hot' : '') + '" data-i="2"><span>Updates</span><span class="st">' + updShort() + '</span></div>' : '') +
-        '</div></div>' +
+        '<div class="mbtns">' + rows + '</div></div>' +
         hint([KI('chevU') + KI('chevD') + 'Choose', K('OK') + 'Select', K('BACK') + 'Leave']) +
         '</div>';
     },
     key: function (k) {
-      var d = scene.data;
-      if (k === 'up' && (d.f || 0) > 0) { d.f = (d.f || 0) - 1; sfx.move(); render(); }
-      else if (k === 'down' && (d.f || 0) < (NATIVE ? 2 : 1)) { d.f = (d.f || 0) + 1; sfx.move(); render(); }
+      var d = scene.data, f = d.f || 0, items = menuItems();
+      if (k === 'up' && f > 0) { d.f = f - 1; sfx.move(); render(); }
+      else if (k === 'down' && f < items.length - 1) { d.f = f + 1; sfx.move(); render(); }
       else if (k === 'ok') {
-        if ((d.f || 0) === 0) go('setup', { f: SETUP.length + 1, page: 0 });
-        else if (d.f === 1) go('how');
+        var id = items[f];
+        if (id === 'play') go('setup', { f: SETUP.length + 1, page: 0 });
+        else if (id === 'how') go('how');
+        else if (id === 'phone') { go('phone', { f: 0 }); phoneStart(); }
         else { go('update'); if (upd.state === 'idle' || upd.state === 'none' || upd.state === 'error') updPress(); }
       }
+    },
+    click: function (i) { scene.data.f = i; this.key('ok'); }
+  };
+
+  // ------------------------------------------------------------------ phones
+  // The Android app offers "WafflePhone" (Phone.java): a little web server so phones on the same Wi-Fi can show the
+  // describer's word. In a desktop browser there is none, and the menu has no Phones row.
+  var PHONE = (window.WafflePhone && typeof window.WafflePhone.start === 'function') ? window.WafflePhone : null;
+  var phone = { on: false, url: '', err: '', count: 0, claim: '', last: '', polled: 0 };
+  function phoneStart() {
+    if (!PHONE || phone.on) return;
+    phone.err = '';
+    try {
+      var r = JSON.parse(PHONE.start());
+      if (r && r.ok && typeof r.url === 'string') { phone.on = true; phone.url = r.url; }
+      else phone.err = (r && typeof r.error === 'string') ? r.error : 'The phone connection could not start.';
+    } catch (e) { phone.err = 'The phone connection could not start.'; }
+    phone.last = '';
+    phonePush();
+    if (scene.name === 'phone') render();
+  }
+  // Phones can show the word only when one is connected and the player has not switched it off.
+  function phoneCardActive() { return !!(PHONE && phone.on && cfg.phoneCard && phone.count > 0); }
+  function phoneShort() {
+    if (!phone.on) return 'Off';
+    return phone.count === 1 ? '1 connected' : (phone.count > 1 ? phone.count + ' connected' : 'Ready');
+  }
+  function phoneTeams() {
+    var list = [], n = game ? game.teams.length : cfg.teams, i;
+    for (i = 0; i < n; i++) {
+      list.push({ n: game ? game.teams[i].name : (cfg.names[i] || G.TEAMS[i].name), d: G.TEAMS[i].name, c: G.TEAMS[i].color, custom: !!cfg.names[i] });
+    }
+    return list;
+  }
+  // What the phones are shown. The word is only in here while a describer's phone is the card.
+  function phoneState() {
+    var st = { sc: scene.name, teams: phoneTeams(), cl: phone.claim }, d = scene.data, c;
+    if (game) st.tm = game.turn;
+    if (scene.name === 'cover' || scene.name === 'count') {
+      c = game.cats[d.cat];
+      st.cb = phoneCardActive();
+      st.cn = d.control ? 'Control round' : c.name;
+      st.cc = d.control ? '#f4b63f' : c.color;
+      if (scene.name === 'count') st.n = d.n;
+    } else if (scene.name === 'turn') {
+      c = game.cats[d.cat];
+      st.tm = d.team;
+      st.cn = d.control ? 'Control round' : c.name;
+      st.cc = d.control ? '#f4b63f' : c.color;
+      st.ap = isAll(d.cat) || !!d.control;
+      st.ctl = !!d.control;
+      st.l = Math.ceil(Math.max(0, d.left));
+      st.ws = d.ws;
+      st.g = d.got.length;
+      st.ph = !!d.phone;
+      if (d.phone) st.w = d.word;
+    }
+    return JSON.stringify(st);
+  }
+  function phonePush() {
+    if (!PHONE || !phone.on) return;
+    try {
+      var js = phoneState();
+      if (js !== phone.last) { phone.last = js; PHONE.push(js); }
+    } catch (e) { /* the phones just won't update */ }
+  }
+  // Keeps the phones up to date and the connected count fresh.
+  function phoneTick() {
+    if (!PHONE || !phone.on) return;
+    var now = Date.now();
+    if (now - phone.polled > 600) {
+      phone.polled = now;
+      var n = 0;
+      try { n = PHONE.count() | 0; } catch (e) { n = 0; }
+      if (n !== phone.count) {
+        phone.count = n;
+        if (scene.name === 'phone' || scene.name === 'menu') render();
+        else if (scene.name === 'cover') render();
+      }
+    }
+    phonePush();
+  }
+  function setNames(list) {
+    if (!Array.isArray(list)) return;
+    for (var i = 0; i < 4 && i < list.length; i++) {
+      if (typeof list[i] !== 'string') continue;
+      var n = cleanName(list[i]);
+      cfg.names[i] = n;
+      if (game && game.teams[i]) game.teams[i].name = n || G.TEAMS[i].name;
+    }
+    saveCfg();
+    var sc = scene.name;
+    if (sc === 'menu' || sc === 'setup' || sc === 'cover' || sc === 'phone' || (sc === 'board' && scene.data.ready)) render();
+  }
+  // A word button on the describer's phone: only the phone that claimed this turn, and only for the word it is showing.
+  function phoneWord(m, id) {
+    var d = scene.data;
+    if (scene.name !== 'turn' || !d.phone || d.over || d.pick || overlayOpen || phone.claim !== id || m.ws !== d.ws) return;
+    if (m.c === 'skip') { skipWord(); return; }
+    if (d.control || isAll(d.cat)) {
+      var t = m.t;
+      if (typeof t !== 'number' || t < 0 || t >= game.teams.length || t % 1 !== 0) return;
+      if (d.control) endControlTurn(t); else scoreWord(t);
+    } else {
+      scoreWord(d.team);
+    }
+  }
+  // Everything a phone can ask for. The page only ever hands over parsed JSON, and each case checks what it is given.
+  function onPhone(m) {
+    if (!m || typeof m !== 'object' || typeof m.c !== 'string') return;
+    var id = (typeof m.id === 'string' && /^[A-Za-z0-9]{1,24}$/.test(m.id)) ? m.id : '';
+    if (m.c === 'names') setNames(m.names);
+    else if (!id) return;
+    else if (m.c === 'claim') {
+      if (scene.name === 'cover' && phoneCardActive() && !phone.claim) { phone.claim = id; sfx.ding(); render(); }
+    } else if (m.c === 'unclaim') {
+      if (scene.name === 'cover' && phone.claim === id) { phone.claim = ''; render(); }
+    } else if (m.c === 'start') {
+      if (scene.name === 'cover' && phone.claim === id) scenes.cover.key('ok');
+    } else if (m.c === 'got' || m.c === 'skip') phoneWord(m, id);
+    phonePush();
+  }
+
+  // The "Phones" screen: the QR code, how many phones have joined, and whether the word appears on the phone.
+  scenes.phone = {
+    render: function () {
+      var f = scene.data.f || 0, body, rows = '';
+      if (phone.err || !phone.on) {
+        body = '<div class="perr">' + ic('phone') + '<div>' + esc(phone.err || 'Getting ready\u2026') + '</div></div>' +
+          '<p class="pnote">Make sure the TV is connected to your home Wi-Fi, then try again.</p>';
+        rows = '<div class="row btn go' + (f === 0 ? ' focus' : '') + '" data-i="0">Try again</div>';
+      } else {
+        var qr = window.WaffleQR ? window.WaffleQR.svg(phone.url, 'qr') : '';
+        var shown = phone.url.replace(/^http:\/\//, '');
+        body = '<div class="pcols"><div class="qrbox">' + qr + '</div><div class="pinfo">' +
+          '<ol><li>Join the same Wi-Fi as this TV.</li><li>Scan the code with your phone\u2019s camera.</li>' +
+          '<li>The describer taps <b>I\u2019m describing</b> to get the word on their phone. Anyone can set the team names.</li></ol>' +
+          '<div class="purl">' + esc(shown) + '</div>' +
+          '<div class="pcount' + (phone.count ? ' on' : '') + '"><i></i>' + (phone.count === 1 ? '1 phone connected' : (phone.count || 'No') + ' phones connected') + '</div></div></div>';
+        rows = '<div class="row' + (f === 0 ? ' focus' : '') + '" data-i="0"><span>Word on the phone</span><span class="val">' + ic('chevL') + (cfg.phoneCard ? 'On' : 'Off') + ic('chevR') + '</span></div>' +
+          '<div class="row btn go' + (f === 1 ? ' focus' : '') + '" data-i="1">Done</div>';
+      }
+      return '<div class="screen phones"><h1>Use your phones</h1>' + body + '<div class="prows">' + rows + '</div>' +
+        hint([KI('chevU') + KI('chevD') + 'Choose', KI('chevL') + KI('chevR') + 'Change', K('OK') + 'Select', K('BACK') + 'Back']) + '</div>';
+    },
+    key: function (k) {
+      var d = scene.data, f = d.f || 0, bad = phone.err || !phone.on, last = bad ? 0 : 1;
+      if (k === 'up' && f > 0) { d.f = f - 1; sfx.move(); render(); }
+      else if (k === 'down' && f < last) { d.f = f + 1; sfx.move(); render(); }
+      else if (bad) { if (k === 'ok') { phoneStart(); sfx.move(); render(); } }
+      else if (f === 0 && (k === 'left' || k === 'right' || k === 'ok')) { cfg.phoneCard = !cfg.phoneCard; saveCfg(); sfx.move(); render(); }
+      else if (f === 1 && k === 'ok') onBack();
     },
     click: function (i) { scene.data.f = i; this.key('ok'); }
   };
@@ -500,7 +675,7 @@
           '<div class="sidenote"><h3>' + (cur ? cur.label : 'All set?') + '</h3><p>' + (cur ? cur.note : 'Press OK to go back to the main settings.') + '</p></div></div>' + hints + '</div>';
       }
       var prev = '';
-      for (var t = 0; t < cfg.teams; t++) prev += teamBadge(G.TEAMS[t]);
+      for (var t = 0; t < cfg.teams; t++) prev += teamBadge({ name: cfg.names[t] || G.TEAMS[t].name, icon: G.TEAMS[t].icon, color: G.TEAMS[t].color });
       return '<div class="screen setup"><h1>Get set</h1><div class="preview">' + prev + '</div><div class="rows">' + rows + '</div>' + hints + '</div>';
     },
     key: function (k) {
@@ -801,7 +976,12 @@
         (d.control
           ? '<div class="allplay">One word. Get it and ' + esc(t.name) + ' win! Every team can shout.</div>'
           : (c.id === 'random' ? '<div class="allplay">ALL PLAY! Every team can shout answers</div>' : '')) +
-        '<div class="look">' + ic('eyeOff') + 'Everyone else: turn away from the TV!</div>' +
+        (phoneCardActive()
+          ? '<div class="phoneline' + (phone.claim ? ' ready' : '') + '">' + ic('phone') + (phone.claim ? 'Describer ready! The word will be on their phone.' : 'Describer: tap \u201cI\u2019m describing\u201d on your phone to get the word there.') + '</div>'
+          : '') +
+        (phone.claim && phoneCardActive()
+          ? '<div class="look">' + ic('eyeOff') + 'Everyone else: don\u2019t peek at the describer\u2019s phone!</div>'
+          : '<div class="look">' + ic('eyeOff') + 'Everyone else: turn away from the TV!</div>') +
         '<div class="packsel">Words<span class="val">' + ic('chevL') + G.PACKS[pi].name + ic('chevR') + '</span></div>' +
         hint([K('OK') + 'Start when everyone is looking away', KI('chevL') + KI('chevR') + 'Change words']) + '</div>';
     },
@@ -816,7 +996,7 @@
         sfx.move();
         render();
       } else if (k === 'ok') {
-        go('count', { cat: scene.data.cat, n: 3, control: scene.data.control });
+        go('count', { cat: scene.data.cat, n: 3, control: scene.data.control, phone: !!phone.claim && phoneCardActive() });
       }
     },
     tap: function () { this.key('ok'); }
@@ -859,17 +1039,17 @@
       later(countStep, ms(850));
     } else {
       sfx.go();
-      startTurn(d.cat, d.control);
+      startTurn(d.cat, d.control, d.phone);
     }
   }
 
   // ------------------------------------------------------------------ describing
   var RING = 276.46; // circumference of the timer ring (radius 44)
 
-  function startTurn(cat, control) {
+  function startTurn(cat, control, viaPhone) {
     var d = {
       cat: cat, team: game.turn, left: game.secs, last: performance.now(),
-      word: nextWord(game.turn, cat), control: !!control,
+      word: nextWord(game.turn, cat), control: !!control, phone: !!viaPhone && phoneCardActive(), ws: 1,
       got: [], skipped: [], events: [], over: false, pick: null, lastShown: game.secs
     };
     go('turn', d);
@@ -899,9 +1079,13 @@
         '<div class="timer" id="timer"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="44"/>' +
         '<circle class="arc" id="arc" cx="50" cy="50" r="44" transform="rotate(-90 50 50)" stroke-dasharray="' + RING + '" stroke-dashoffset="0"/></svg>' +
         '<div class="num" id="num">' + game.secs + '</div></div>' +
-        '<div class="wordwrap"><div class="wordcard" id="word" style="' + cardBg(c, true) + ';font-size:' + wordSize(d.word.length) + 'rem">' + esc(d.word) + '</div></div>' +
+        (d.phone
+          ? '<div class="wordwrap"><div class="wordcard phonecard" style="' + cardBg(c, false) + '">' + ic('phone') + '<div class="pt">The word is on the describer\u2019s phone</div></div></div>'
+          : '<div class="wordwrap"><div class="wordcard" id="word" style="' + cardBg(c, true) + ';font-size:' + wordSize(d.word.length) + 'rem">' + esc(d.word) + '</div></div>') +
         '<div class="turnfoot"><div class="got">' + ic('check') + '<span id="got">' + d.got.length + '</span></div>' +
-        '<div class="keys">' + K('OK') + (isAll(d.cat) ? 'Someone got it' : 'Got it') + '<span class="sep"></span>' + KI('chevD') + 'Skip</div></div>' +
+        (d.phone
+          ? '<div class="keys">Describer: use your phone<span class="sep"></span>' + KI('chevU') + 'Show the word here</div>'
+          : '<div class="keys">' + K('OK') + (isAll(d.cat) ? 'Someone got it' : 'Got it') + '<span class="sep"></span>' + KI('chevD') + 'Skip</div>') + '</div>' +
         (d.pick ? pickerHtml(d) : '') + '</div>';
     },
     after: function () { paintTimer(); },
@@ -921,6 +1105,10 @@
           scoreWord(who);
           render();
         }
+        return;
+      }
+      if (d.phone) {
+        if (k === 'up') { d.phone = false; render(); }       // the way back if the phone drops out: the word shows on the TV
         return;
       }
       if (k === 'ok') {
@@ -949,6 +1137,9 @@
   function newWord(kind) {
     var d = scene.data;
     d.word = nextWord(d.team, d.cat);
+    d.ws++;
+    var g = $('got');
+    if (g) g.textContent = d.got.length;
     var el = $('word');
     if (!el) return;
     el.textContent = d.word;
@@ -956,8 +1147,6 @@
     el.className = 'wordcard';
     void el.offsetWidth; // restart the little animation
     el.className = 'wordcard ' + (kind === 'hit' ? 'hit' : 'skipped');
-    var g = $('got');
-    if (g) g.textContent = d.got.length;
   }
   function scoreWord(teamIdx) {
     var d = scene.data;
@@ -1251,6 +1440,7 @@
   setInterval(function () {
     var sc = scenes[scene.name];
     if (sc && sc.tick) sc.tick();
+    phoneTick();
   }, 100);
 
   window.wo = {
@@ -1259,6 +1449,7 @@
     _debug: function () { return { scene: scene.name, data: scene.data, game: game, cfg: cfg, overlay: overlayOpen, ts: TS }; },
     _render: render,
     onUpdate: onUpdate,
+    onPhone: onPhone,
     _music: function () { return music.state(); }
   };
 

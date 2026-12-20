@@ -417,7 +417,7 @@ test('a different song comes back after every turn', () => {
 
 // ------------------------------------------------------------------ old TVs
 test('the game code is plain old JavaScript, so older TV web views can run it', () => {
-  ['game.js', 'music.js', 'icons.js', 'ui.js', 'words.js'].forEach((f) => {
+  ['game.js', 'music.js', 'icons.js', 'ui.js', 'words.js', 'qr.js'].forEach((f) => {
     const src = fs.readFileSync(path.join(web, f), 'utf8').replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
     assert.ok(!/=>/.test(src), f + ' uses an arrow function');
     assert.ok(!/^\s*(let|const|class)\s/m.test(src), f + ' uses let, const or class');

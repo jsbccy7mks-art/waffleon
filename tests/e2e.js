@@ -31,9 +31,21 @@ async function until(fn, what, ms = 8000) {
   }
 }
 
-async function open(browser) {
+async function open(browser, opts) {
+  opts = opts || {};
   const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
   const page = await ctx.newPage();
+  if (opts.phone) {
+    // a stand-in for the Android app's WafflePhone bridge: it keeps what the game pushes and says how many phones there are
+    await page.addInitScript((fail) => {
+      window.__phone = { pushes: 0, last: '{}', count: 0, started: 0, fail: fail || null };
+      window.WafflePhone = {
+        start() { window.__phone.started++; return JSON.stringify(window.__phone.fail ? { ok: false, error: window.__phone.fail } : { ok: true, url: 'http://192.168.1.20:8765/?k=4821' }); },
+        push(j) { window.__phone.pushes++; window.__phone.last = j; if (window.__toNode) window.__toNode(j); },
+        count() { return window.__phone.count; }
+      };
+    }, opts.phoneFail || null);
+  }
   const errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
@@ -936,6 +948,236 @@ const labelUnderPointer = (page) => page.evaluate(() => {
     await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
     await press(page, 'Enter'); await waitScene(page, 'cover');
     ok(/Player 2 describes/.test(await who()), 'the next time team 1 plays it is Player 2: ' + await who());
+    await page.context().close();
+  }
+
+
+  // ================================================================ phones: QR code, word card on a phone, team names
+  {
+    const text = (p, sel) => p.evaluate((q) => { const e = document.querySelector(q); return e ? e.textContent : ''; }, sel);
+    // the TV, plus a real phone page wired to it through a stand-in for the Java server
+    const tv = await open(browser, { phone: true });
+    let latest = '{}', version = 1, waiters = [];
+    await tv.exposeFunction('__toNode', (j) => { latest = j; version++; waiters.splice(0).forEach((w) => w()); });
+    const changed = (have, ms) => new Promise((res) => { if (version !== have) return res(); const t = setTimeout(res, ms); waiters.push(() => { clearTimeout(t); res(); }); });
+
+    // menu: a Phones row appears only when the Android bridge exists
+    ok((await tv.$$('.mbtn')).length === 3, 'with the phone bridge the menu has a Phones row');
+    ok(/Off/.test(await text(tv, '.mbtn.upd .st')), 'it says Off until phones are set up');
+    await press(tv, 'ArrowDown'); await press(tv, 'ArrowDown'); await press(tv, 'Enter');
+    await waitScene(tv, 'phone');
+    await until(() => tv.evaluate(() => window.__phone.started >= 1), 'the server to be started');
+    ok((await tv.$$('.qrbox svg path')).length === 1, 'the Phones screen draws a QR code');
+    ok(/192\.168\.1\.20:8765\/\?k=4821/.test(await text(tv, '.purl')), 'and shows the web address as text too: ' + await text(tv, '.purl'));
+    ok(/No phones connected/.test(await text(tv, '.pcount')), 'no phones connected yet');
+    await shot(tv, '70-phones-tv'); await layout(tv, 'Phones screen');
+    await (await tv.$('.qrbox')).screenshot({ path: path.join(SHOTS, '71-phones-qr.png') });
+
+    // the phone
+    const pctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    const ph = await pctx.newPage();
+    const phErrors = [];
+    ph.on('pageerror', (e) => phErrors.push('pageerror: ' + e.message));
+    const phonePage = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'phone', 'index.html'), 'utf8');
+    const sent = [];
+    let first = true;
+    await ph.route('http://wo.test/**', async (route) => {
+      const u = new (require('url').URL)(route.request().url());
+      if (u.pathname === '/') return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: phonePage });
+      if (u.pathname === '/s') {
+        if (first) { first = false; await tv.evaluate(() => { window.__phone.count = 1; }); }
+        const have = parseInt(u.searchParams.get('v'), 10);
+        if (have === version) await changed(version, 1200);
+        return route.fulfill({ status: 200, contentType: 'application/json', body: '{"v":' + version + ',"s":' + latest + '}' });
+      }
+      if (u.pathname === '/c') {
+        const body = route.request().postData();
+        sent.push(JSON.parse(body));
+        const before = version;
+        await tv.evaluate((c) => window.wo.onPhone(JSON.parse(c)), body);
+        await changed(before, 400);
+        return route.fulfill({ status: 200, contentType: 'application/json', body: '{"v":' + version + ',"s":' + latest + '}' });
+      }
+      return route.fulfill({ status: 404, body: 'no' });
+    });
+    await ph.goto('http://wo.test/?k=4821');
+    await until(() => ph.evaluate(() => /connected/i.test(document.body.innerText)), 'the phone to connect');
+    ok(/You.re connected/.test(await text(ph, '#note-h')), 'the phone says it is connected');
+    await until(async () => /1 phone connected/.test(await text(tv, '.pcount')), 'the TV to count the phone');
+    ok(true, 'the TV counts the phone: ' + await text(tv, '.pcount'));
+    await shot(ph, '72-phone-lobby');
+
+    // team names typed on the phone
+    const inputs = await ph.$$('#nrows input');
+    ok(inputs.length === 2, 'the phone offers a box for each team');
+    await inputs[0].fill('Dragons'); await inputs[1].fill('Un<i>corns & Co');
+    await ph.click('#b-save');
+    await until(async () => (await dbg(tv)).cfg.names[0] === 'Dragons', 'the names to arrive');
+    const names = (await dbg(tv)).cfg.names;
+    ok(names[1] === 'Unicorns & Co', 'names are cleaned up (no angle brackets): ' + JSON.stringify(names));
+    await press(tv, 'Escape'); await waitScene(tv, 'menu');
+    await press(tv, 'ArrowUp'); await press(tv, 'ArrowUp'); await press(tv, 'Enter'); await waitScene(tv, 'setup');
+    ok(/Dragons/.test(await text(tv, '.preview')), 'the setup screen shows the new team names');
+    await shot(tv, '76-setup-custom-names');
+
+    // a game where the phone is the word card
+    await plain(tv, { teams: 2 });
+    await press(tv, 'Enter'); await waitScene(tv, 'board');
+    ok((await dbg(tv)).game.teams[0].name === 'Dragons', 'the game uses the custom team names');
+    await rndFor(tv, 'action');
+    await press(tv, 'Enter'); await waitScene(tv, 'spin'); await press(tv, 'Enter');
+    await until(async () => (await dbg(tv)).data.phase === 'landed', 'wheel to stop');
+    await press(tv, 'Enter'); await waitScene(tv, 'cover');
+    await until(() => tv.evaluate(() => !!document.querySelector('.phoneline')), 'the cover to mention the phone');
+    await shot(tv, '77-cover-phone-unclaimed'); await layout(tv, 'cover (phone, not claimed yet)');
+    await until(() => ph.evaluate(() => document.getElementById('v-claim').className === 'show'), 'the claim button');
+    await shot(ph, '73-phone-claim');
+    await ph.click('#b-claim');
+    await until(() => ph.evaluate(() => document.getElementById('v-ready').className === 'show'), 'the ready view');
+    ok(/ready/.test(await text(tv, '.phoneline')), 'the TV shows the describer is ready: ' + await text(tv, '.phoneline'));
+    await shot(tv, '78-cover-phone-ready'); await layout(tv, 'cover (phone claimed)');
+    await shot(ph, '79-phone-ready');
+    // somebody else cannot take the turn over
+    await tv.evaluate(() => window.wo.onPhone({ c: 'claim', id: 'intruder1' }));
+    await tv.evaluate(() => window.wo.onPhone({ c: 'unclaim', id: 'intruder1' }));
+    await tv.evaluate(() => window.wo.onPhone({ c: 'start', id: 'intruder1' }));
+    ok((await dbg(tv)).scene === 'cover' && /ready/.test(await text(tv, '.phoneline')), 'another phone can neither take over, release, nor start the turn');
+    await ph.click('#b-not');
+    await until(() => ph.evaluate(() => document.getElementById('v-claim').className === 'show'), 'the claim button again');
+    ok(!/ready/.test(await text(tv, '.phoneline')), '"Not me" hands the turn back');
+    await ph.click('#b-claim');
+    await until(() => ph.evaluate(() => document.getElementById('v-ready').className === 'show'), 'the ready view');
+    await ph.click('#b-start');
+    await waitScene(tv, 'count'); await waitScene(tv, 'turn');
+    let d = await dbg(tv);
+    ok(d.data.phone === true && d.data.ws === 1, 'the turn runs with the word on the phone');
+    ok((await tv.$$('#word')).length === 0 && (await tv.$$('.phonecard')).length === 1, 'the TV does not show the word');
+    // the state is pushed on the TV's 100 ms tick, so give it a moment to carry the first word
+    await until(async () => JSON.parse(await tv.evaluate(() => window.__phone.last)).w, 'the first word in the phone state').catch(() => {});
+    ok(!!JSON.parse(await tv.evaluate(() => window.__phone.last)).w, 'only the phone state holds the word');
+    await shot(tv, '80-turn-phonecard'); await layout(tv, 'turn with the word on the phone');
+    await until(() => ph.evaluate(() => document.getElementById('v-card').className === 'show' && document.getElementById('word').textContent.length > 0), 'the word on the phone');
+    ok((await text(ph, '#word')) === d.data.word, 'the phone shows the same word the game picked: ' + d.data.word);
+    await shot(ph, '81-phone-card');
+    await ph.click('#b-got');
+    await until(async () => (await dbg(tv)).data.got.length === 1, 'Got it to reach the TV');
+    d = await dbg(tv);
+    ok(d.data.ws === 2 && d.data.word !== d.data.got[0], 'Got it scores a word and moves on to a new one');
+    await until(async () => (await text(ph, '#word')) === (await dbg(tv)).data.word, 'the phone to show the new word');
+    ok(true, 'the phone follows to the new word');
+    await sleep(500);
+    await ph.dblclick('#b-got');
+    await sleep(500);
+    ok((await dbg(tv)).data.got.length === 2, 'a double tap only scores one word (' + (await dbg(tv)).data.got.length + ')');
+    await sleep(500);
+    await ph.click('#b-skip');
+    await until(async () => (await dbg(tv)).data.skipped.length === 1, 'Skip to reach the TV');
+    ok(true, 'Skip works from the phone');
+    // old or wrong buttons are ignored
+    const wsNow = (await dbg(tv)).data.ws;
+    await tv.evaluate((w) => { window.wo.onPhone({ c: 'got', id: 'intruder1', ws: w }); window.wo.onPhone({ c: 'got', id: 'x', ws: w - 1 }); window.wo.onPhone({ c: 'skip', ws: w }); }, wsNow);
+    ok((await dbg(tv)).data.got.length === 2 && (await dbg(tv)).data.skipped.length === 1, 'a stranger\'s, stale or anonymous button press changes nothing');
+    // the TV's own remote keeps working as a way back
+    await press(tv, 'Enter');
+    ok((await dbg(tv)).data.got.length === 2, 'the remote\'s OK does nothing while the phone has the word');
+    // the clock runs out
+    await tv.evaluate(() => { window.wo._debug().data.left = 0.01; });
+    await waitScene(tv, 'result', 12000);
+    ok((await dbg(tv)).data.pts === 2, 'the result counts the words the phone scored');
+    await until(async () => /Time/.test(await text(ph, '#note-h')), 'the phone to say time is up');
+    ok(true, 'the phone says time is up: ' + await text(ph, '#note-h'));
+    await press(tv, 'Enter'); await waitScene(tv, 'board');
+    await until(async () => (await dbg(tv)).data.ready === true, 'tokens to move');
+
+    // next team: nobody claims, so the word stays on the TV
+    await rndFor(tv, 'nature');
+    await press(tv, 'Enter'); await waitScene(tv, 'spin'); await press(tv, 'Enter');
+    await until(async () => (await dbg(tv)).data.phase === 'landed', 'wheel to stop');
+    await press(tv, 'Enter'); await waitScene(tv, 'cover');
+    ok(/tap/.test(await text(tv, '.phoneline')), 'a new turn starts with nobody holding the word');
+    await until(() => ph.evaluate(() => document.getElementById('v-claim').className === 'show'), 'the claim button for the new turn');
+    await press(tv, 'Enter'); await waitScene(tv, 'turn');
+    d = await dbg(tv);
+    ok(d.data.phone === false && (await tv.$$('#word')).length === 1, 'without a claim the word shows on the TV as usual');
+    await until(async () => /Berry|Unicorns/.test(await text(ph, '#note-h')), 'the phone to say who is describing');
+    ok(/The word is on the TV/.test(await text(ph, '#note-p')), 'the phone is told the word is on the TV');
+    await press(tv, 'Enter');
+    ok((await dbg(tv)).data.got.length === 1, 'the remote works as before');
+    await tv.evaluate(() => { window.wo._debug().data.left = 0.01; });
+    await waitScene(tv, 'result', 12000);
+    await press(tv, 'Enter'); await waitScene(tv, 'board');
+    await until(async () => (await dbg(tv)).data.ready === true, 'tokens to move');
+
+    // All Play on the phone: it asks who got it
+    await rndFor(tv, 'random');
+    await press(tv, 'Enter'); await waitScene(tv, 'spin'); await press(tv, 'Enter');
+    await until(async () => (await dbg(tv)).data.phase === 'landed', 'wheel to stop');
+    await press(tv, 'Enter'); await waitScene(tv, 'cover');
+    await until(() => ph.evaluate(() => document.getElementById('v-claim').className === 'show'), 'the claim button');
+    await ph.click('#b-claim');
+    await until(() => ph.evaluate(() => document.getElementById('v-ready').className === 'show'), 'the ready view');
+    await ph.click('#b-start');
+    await waitScene(tv, 'turn');
+    await until(() => ph.evaluate(() => document.getElementById('v-card').className === 'show' && document.getElementById('c-multi').style.display === 'block'), 'the team buttons');
+    ok((await ph.$$('#chips button')).length === 2, 'All Play shows a button for each team');
+    await shot(ph, '82-phone-allplay');
+    await tv.evaluate(() => window.wo.onPhone({ c: 'got', id: window.wo._debug().data.team >= 0 ? 'nobody' : '', ws: 1 }));
+    ok((await dbg(tv)).data.got.length === 0, 'a "got it" with no team is ignored in All Play');
+    await (await ph.$$('#chips button'))[1].click();
+    await until(async () => (await dbg(tv)).data.got.length === 1, 'the team button to reach the TV');
+    d = await dbg(tv);
+    ok(d.data.events[0] === 1, 'the team that was picked on the phone gets the point');
+    // the way back when the phone drops out
+    await press(tv, 'ArrowUp');
+    d = await dbg(tv);
+    ok(d.data.phone === false && (await tv.$$('#word')).length === 1, 'UP on the remote shows the word on the TV again');
+    await tv.evaluate(() => { window.wo._debug().data.left = 0.01; });
+    await waitScene(tv, 'result', 12000);
+    ok(true, 'All Play result reached');
+
+    // junk from the phone changes nothing and breaks nothing
+    await tv.evaluate(() => {
+      const o = window.wo.onPhone;
+      [null, undefined, 5, 'x', [], {}, { c: 5 }, { c: 'names' }, { c: 'names', names: 'abc' }, { c: 'names', names: [{}, 5, null] }, { c: 'got', id: '<b>', ws: 1 }, { c: 'claim', id: 'a b' }].forEach((m) => o(m));
+      o({ c: 'names', names: ['', '', '<img src=x onerror=alert(1)>'] });
+    });
+    ok(tv.errors.length === 0 && phErrors.length === 0, 'junk messages cause no errors: ' + tv.errors.concat(phErrors).join('; '));
+    const n2 = (await dbg(tv)).cfg.names;
+    ok(n2[0] === '' && n2[1] === '' && n2[2] === 'img srcx onerror', 'names from a phone are always cleaned: ' + JSON.stringify(n2));
+
+    // the phone count falls to zero: no phone line on the cover
+    await press(tv, 'Enter'); await waitScene(tv, 'board');
+    await until(async () => (await dbg(tv)).data.ready === true, 'tokens to move');
+    await tv.evaluate(() => { window.__phone.count = 0; });
+    await rndFor(tv, 'action');
+    await press(tv, 'Enter'); await waitScene(tv, 'spin'); await press(tv, 'Enter');
+    await until(async () => (await dbg(tv)).data.phase === 'landed', 'wheel to stop');
+    await press(tv, 'Enter'); await waitScene(tv, 'cover');
+    await sleep(900);
+    ok((await tv.$$('.phoneline')).length === 0, 'with no phone connected the cover looks as it always did');
+    await pctx.close(); await tv.context().close();
+  }
+  {
+    // the TV is not on a network: the Phones screen says so, and recovers when asked again
+    const tv = await open(browser, { phone: true, phoneFail: 'The TV is not on a Wi-Fi or Ethernet network.' });
+    await press(tv, 'ArrowDown'); await press(tv, 'ArrowDown'); await press(tv, 'Enter');
+    await waitScene(tv, 'phone');
+    await until(() => tv.evaluate(() => !!document.querySelector('.perr')), 'the error');
+    ok(/not on a Wi-Fi/.test(await tv.evaluate(() => document.querySelector('.perr').textContent)), 'the Phones screen explains the problem');
+    await shot(tv, '83-phones-error'); await layout(tv, 'Phones screen (no network)');
+    await tv.evaluate(() => { window.__phone.fail = null; });
+    await press(tv, 'Enter');
+    await until(() => tv.evaluate(() => !!document.querySelector('.qrbox svg')), 'the QR code after trying again');
+    ok(true, 'Try again works once the TV is online');
+    await press(tv, 'Escape'); await waitScene(tv, 'menu');
+    ok((await dbg(tv)).data.f === 2, 'BACK returns to the Phones row of the menu');
+    ok(tv.errors.length === 0, 'no errors: ' + tv.errors.join('; '));
+    await tv.context().close();
+  }
+  {
+    // no phone bridge (a desktop browser): nothing about phones appears
+    const page = await open(browser);
+    ok((await page.$$('.mbtn')).length === 2, 'without the Android bridge there is no Phones row');
     await page.context().close();
   }
 

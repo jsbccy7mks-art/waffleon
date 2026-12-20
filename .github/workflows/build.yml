@@ -37,6 +37,12 @@ jobs:
           node tests/game.test.js
           for f in app/src/main/assets/web/*.js; do node --check "$f"; done
 
+      - name: Check the phone server
+        run: |
+          mkdir -p /tmp/pt
+          javac -d /tmp/pt app/src/main/java/com/waffleon/tv/PhoneServer.java tests/PhoneServerTest.java
+          java -cp /tmp/pt PhoneServerTest
+
       # GitHub's runners already have the Android SDK; the build only needs its licences accepted.
       - name: Accept Android SDK licences
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
