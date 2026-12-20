@@ -19,14 +19,15 @@
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* not saving is fine */ } }
 
-  var cfg = { teams: 2, track: 30, secs: 60, sound: true, packs: ['adult', 'adult', 'adult', 'adult'] };
+  var cfg = { teams: 2, track: 30, secs: 60, sound: true, music: true, packs: ['adult', 'adult', 'adult', 'adult'] };
   (function loadCfg() {
     var s = lsGet('wo_cfg');
     if (!s || typeof s !== 'object') return;
     if (s.teams === 2 || s.teams === 3 || s.teams === 4) cfg.teams = s.teams;
     if (G.TRACKS.indexOf(s.track) >= 0) cfg.track = s.track;
     if (G.SECS.indexOf(s.secs) >= 0) cfg.secs = s.secs;
-    if (s.sound === false) cfg.sound = false;
+    if (s.sound === false) { cfg.sound = false; cfg.music = false; }
+    else if (s.music === false) cfg.music = false;
     if (Array.isArray(s.packs)) for (var i = 0; i < 4; i++) if (s.packs[i] === 'kids') cfg.packs[i] = 'kids';
   })();
   function saveCfg() { lsSet('wo_cfg', cfg); }
@@ -66,6 +67,23 @@
       o.stop(t0 + dur + 0.05);
     } catch (e) { /* no sound is fine */ }
   }
+  // Background music (music.js). It follows the screens: a tune most of the time, a quiet tick-tock while a team is describing.
+  var music = window.WaffleMusic.create(audio, {
+    ticking: function () { return scene.name === 'turn' && !overlayOpen && !scene.data.pick && !scene.data.over; },
+    urgent: function () { return scene.name === 'turn' && Math.ceil(Math.max(0, scene.data.left)) <= 10; }
+  });
+  function musicMode() { return scene.name === 'turn' ? 'turn' : (scene.name === 'count' ? 'hush' : 'tune'); }
+  function musicSync() { music.setMode(musicMode()); music.setEnabled(cfg.music); }
+  // Leaving the app (Home button, another app) must silence everything.
+  document.addEventListener('visibilitychange', function () {
+    var a = actx;
+    if (!a) return;
+    try {
+      if (document.hidden && a.suspend) a.suspend();
+      else if (!document.hidden && a.resume) a.resume();
+    } catch (e) { /* nothing to do */ }
+  });
+
   var sfx = {
     move: function () { tone(520, 0.04, 'sine', 0.07); },
     tick: function () { tone(1400, 0.05, 'square', 0.07); },
@@ -93,6 +111,7 @@
     var stale = document.querySelectorAll('.timeup');
     for (var i = 0; i < stale.length; i++) stale[i].parentNode.removeChild(stale[i]);
     scene = { name: name, data: data || {} };
+    music.setMode(musicMode());
     render();
   }
   function render() {
@@ -250,8 +269,9 @@
       get: function () { return G.TRACKS.indexOf(cfg.track); }, set: function (i) { cfg.track = G.TRACKS[i]; } },
     { label: 'Turn timer', opts: ['30 seconds', '60 seconds', '90 seconds'],
       get: function () { return G.SECS.indexOf(cfg.secs); }, set: function (i) { cfg.secs = G.SECS[i]; } },
-    { label: 'Sound', opts: ['On', 'Off'],
-      get: function () { return cfg.sound ? 0 : 1; }, set: function (i) { cfg.sound = (i === 0); } }
+    { label: 'Sound', opts: ['Music and effects', 'Effects only', 'Off'],
+      get: function () { return !cfg.sound ? 2 : (cfg.music ? 0 : 1); },
+      set: function (i) { cfg.sound = (i !== 2); cfg.music = (i === 0); } }
   ];
   scenes.setup = {
     render: function () {
@@ -282,6 +302,7 @@
       var n = r.opts.length;
       r.set((r.get() + dir + n) % n);
       saveCfg();
+      musicSync();
       sfx.move();
       render();
     },
@@ -597,14 +618,14 @@
     tick: function () {
       var d = scene.data;
       var now = performance.now();
-      var dt = (now - d.last) / 1000;
+      var dt = Math.min(0.5, (now - d.last) / 1000);   // time spent with the app out of sight does not count
       d.last = now;
       if (overlayOpen || d.pick || d.over) return;
       d.left -= dt / TS;
       var shown = Math.ceil(Math.max(0, d.left));
       if (shown !== d.lastShown) {
         d.lastShown = shown;
-        if (shown <= 10 && shown > 0) sfx.tick();
+        if (shown <= 10 && shown > 0 && !cfg.music) sfx.tick();
       }
       paintTimer();
       if (d.left <= 0) endTurn();
@@ -759,8 +780,10 @@
     onBack: onBack,
     // for the tests
     _debug: function () { return { scene: scene.name, data: scene.data, game: game, cfg: cfg, overlay: overlayOpen, ts: TS }; },
-    _render: render
+    _render: render,
+    _music: function () { return music.state(); }
   };
 
   render();
+  musicSync();
 })();

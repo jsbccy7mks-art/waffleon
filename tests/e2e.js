@@ -131,12 +131,15 @@ const labelUnderPointer = (page) => page.evaluate(() => {
     await shot(page, '03-setup'); await layout(page, 'setup');
     // change settings with the arrow keys
     await press(page, 'ArrowUp');                       // Sound row
-    await press(page, 'ArrowRight');                    // sound off
+    await press(page, 'ArrowRight');                    // effects only
+    const mid = await dbg(page);
+    ok(mid.cfg.sound === true && mid.cfg.music === false, 'Sound row: second choice is effects only');
+    await press(page, 'ArrowRight');                    // everything off
     await press(page, 'ArrowUp'); await press(page, 'ArrowRight'); // timer 90
     await press(page, 'ArrowUp'); await press(page, 'ArrowLeft');  // board 20
     await press(page, 'ArrowUp'); await press(page, 'ArrowRight'); await press(page, 'ArrowRight'); // 4 teams
     let d = await dbg(page);
-    ok(d.cfg.teams === 4 && d.cfg.track === 20 && d.cfg.secs === 90 && d.cfg.sound === false, 'arrow keys change every setting');
+    ok(d.cfg.teams === 4 && d.cfg.track === 20 && d.cfg.secs === 90 && d.cfg.sound === false && d.cfg.music === false, 'arrow keys change every setting');
     await shot(page, '04-setup-4-teams'); await layout(page, 'setup with 4 teams');
     await press(page, 'ArrowLeft'); await press(page, 'ArrowLeft'); await press(page, 'ArrowLeft'); // wraps round
     d = await dbg(page);
@@ -402,6 +405,107 @@ const labelUnderPointer = (page) => page.evaluate(() => {
     await page.evaluate(() => { const d = window.wo._debug().data; d.pts = 30; d.max = 50; window.wo._render(); });
     await shot(page, '25-result-many-words'); await layout(page, 'results with lots of words');
     ok(page.errors.length === 0, 'no errors with long words: ' + page.errors.join('; '));
+    await page.context().close();
+  }
+
+  // ================================================================ background music
+  {
+    const page = await open(browser);
+    const music = () => page.evaluate(() => window.wo._music());
+
+    // how the music sounds, measured by rendering it offline: not silent, not clipping, not too loud, no gaps
+    const stats = await page.evaluate(async () => {
+      const M = window.WaffleMusic, SR = 44100;
+      async function render(seconds, level, fill) {
+        const ctx = new OfflineAudioContext(1, SR * seconds, SR);
+        const out = ctx.createGain(); out.gain.value = level;
+        const comp = ctx.createDynamicsCompressor();
+        out.connect(comp); comp.connect(ctx.destination);
+        fill(ctx, out);
+        const d = (await ctx.startRendering()).getChannelData(0);
+        let peak = 0, sum = 0, bad = 0, minSec = 1;
+        for (let s = 0; s < seconds - 2; s++) {
+          let e = 0;
+          for (let i = s * SR; i < (s + 1) * SR; i++) { const v = d[i]; if (v !== v) bad++; if (Math.abs(v) > peak) peak = Math.abs(v); e += v * v; sum += v * v; }
+          minSec = Math.min(minSec, Math.sqrt(e / SR));
+        }
+        return { peak, rms: Math.sqrt(sum / (SR * (seconds - 2))), bad, minSec };
+      }
+      return {
+        tune: await render(38, 0.6, (c, o) => M.scheduleTune(c, o, 0.1, 128)),
+        slow: await render(12, 0.8, (c, o) => M.scheduleTicks(c, o, 0.1, 16, false)),
+        fast: await render(12, 0.8, (c, o) => M.scheduleTicks(c, o, 0.1, 28, true))
+      };
+    });
+    const f3 = (x) => x.toFixed(3);
+    ok(stats.tune.bad === 0 && stats.tune.peak < 0.65 && stats.tune.rms > 0.02 && stats.tune.rms < 0.12 && stats.tune.minSec > 0.01,
+      'the tune renders cleanly: peak ' + f3(stats.tune.peak) + ', average ' + f3(stats.tune.rms) + ', quietest second ' + f3(stats.tune.minSec));
+    ok(stats.slow.bad === 0 && stats.slow.peak < 0.5 && stats.slow.rms > 0.003 && stats.slow.minSec > 0.002,
+      'the tick-tock beat renders and is soft: peak ' + f3(stats.slow.peak) + ', average ' + f3(stats.slow.rms));
+    ok(stats.fast.bad === 0 && stats.fast.peak < 0.6 && stats.fast.rms > stats.slow.rms,
+      'the last-10-seconds beat is busier than the normal one: ' + f3(stats.fast.rms) + ' vs ' + f3(stats.slow.rms));
+
+    // it follows the screens
+    let m = await music();
+    ok(m.enabled && m.mode === 'tune', 'the tune starts on the menu');
+    await sleep(1200);
+    const m2 = await music();
+    if (m2.ctx === 'running') ok(m2.steps > m.steps, 'notes keep being handed to the audio engine (' + m.steps + ' -> ' + m2.steps + ')');
+    else console.log('NOTE audio context is "' + m2.ctx + '" here, so the live scheduling check was skipped');
+
+    await startFromMenu(page);
+    await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
+    await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
+    await press(page, 'Enter'); await waitScene(page, 'cover'); await press(page, 'Enter');
+    const want = { menu: 'tune', setup: 'tune', board: 'tune', spin: 'tune', cover: 'tune', count: 'hush', turn: 'turn', result: 'tune' };
+    const seen = {};
+    await until(async () => {
+      const r = await page.evaluate(() => ({ scene: window.wo._debug().scene, mode: window.wo._music().mode }));
+      seen[r.scene] = r.mode;
+      return r.scene === 'turn';
+    }, 'the turn to start');
+    ok(Object.keys(seen).every((k) => seen[k] === want[k]), 'music mode matches each screen: ' + JSON.stringify(seen));
+    ok(seen.turn === 'turn', 'the tick-tock beat is on during the turn');
+
+    // the beat stops while the "stop the game?" box is open, and carries on after
+    await sleep(900);
+    const t1 = await music();
+    if (t1.ctx === 'running') {
+      ok(t1.ticks > 0, 'ticks are being scheduled during the turn (' + t1.ticks + ')');
+      await press(page, 'Escape');
+      await sleep(300);
+      const a = (await music()).ticks;
+      await sleep(900);
+      const b = (await music()).ticks;
+      ok(a === b, 'no ticks while the quit box is open (' + a + ' -> ' + b + ')');
+      await press(page, 'Escape');
+    } else { await press(page, 'Escape'); await press(page, 'Escape'); }
+
+    // ...and it goes back to the tune when the turn ends
+    await page.evaluate(() => { window.wo._debug().data.left = 0.01; });
+    await waitScene(page, 'result', 12000);
+    ok((await music()).mode === 'tune', 'the tune is back on the results screen');
+    ok(page.errors.length === 0, 'no errors with music on: ' + page.errors.join('; '));
+    await page.context().close();
+  }
+
+  // the Sound row: music and effects / effects only / off
+  {
+    const page = await open(browser);
+    const music = () => page.evaluate(() => window.wo._music());
+    await press(page, 'Enter'); await waitScene(page, 'setup');
+    await press(page, 'ArrowUp');                                  // up to the Sound row
+    ok((await music()).enabled === true, 'music is on by default');
+    await press(page, 'ArrowRight');
+    ok((await music()).enabled === false && (await dbg(page)).cfg.sound === true, 'effects only: music stops, effects stay');
+    await press(page, 'ArrowRight');
+    ok((await music()).enabled === false && (await dbg(page)).cfg.sound === false, 'off: music and effects both stop');
+    await press(page, 'ArrowRight');
+    ok((await music()).enabled === true && (await dbg(page)).cfg.music === true, 'and back to music and effects');
+    await press(page, 'ArrowRight'); await press(page, 'ArrowRight');   // off again, then reload
+    await page.reload();
+    await until(() => page.evaluate(() => !!window.wo), 'reload');
+    ok((await music()).enabled === false, 'the choice to switch everything off is remembered after a restart');
     await page.context().close();
   }
 

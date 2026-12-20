@@ -194,9 +194,49 @@ test('settings choices are all sensible', () => {
   assert.strictEqual(G.CATS.length, 6);
 });
 
+// ------------------------------------------------------------------ music (the notes; how it sounds is checked in the browser test)
+const M = require(path.join(web, 'music.js'));
+
+test('the tune is 16 bars of 8 eighth notes with a chord under every bar', () => {
+  assert.strictEqual(M.BARS, 16);
+  assert.strictEqual(M.MELODY.length, 16);
+  assert.strictEqual(M.CHORDS.length, 16);
+  M.MELODY.forEach((bar, i) => assert.strictEqual(bar.length, 8, 'bar ' + (i + 1) + ' has ' + bar.length + ' steps'));
+});
+
+test('every melody note is a real chord or scale note in a singable range, with no big jumps', () => {
+  const scale = [0, 2, 4, 5, 7, 9, 11];                     // C major
+  let prev = 0;
+  M.MELODY.concat([M.MELODY[0]]).forEach((bar, b) => {
+    bar.forEach((n) => {
+      if (!n) return;
+      assert.ok(n >= 60 && n <= 88, 'note ' + n + ' is out of range');
+      assert.ok(scale.indexOf(n % 12) >= 0, 'note ' + n + ' is not in C major');
+      if (prev) assert.ok(Math.abs(n - prev) <= 9, 'jump of ' + Math.abs(n - prev) + ' semitones in bar ' + (b + 1));
+      prev = n;
+    });
+  });
+});
+
+test('the melody lands on notes that belong to the chord on the strong beats', () => {
+  M.MELODY.forEach((bar, b) => {
+    const c = M.CHORDS[b];
+    const tones = [0, c.m ? 3 : 4, 7].map((x) => (c.r + x) % 12);
+    [0, 4].forEach((i) => {
+      if (bar[i]) assert.ok(tones.indexOf(bar[i] % 12) >= 0, 'bar ' + (b + 1) + ' beat ' + (i / 2 + 1) + ' note ' + bar[i] + ' clashes with the chord');
+    });
+  });
+});
+
+test('the tune is a sensible speed and the ticks speed up at the end', () => {
+  assert.ok(M.BPM >= 90 && M.BPM <= 125);
+  assert.ok(M.TICK_FAST < M.TICK_SLOW);
+  assert.ok(M.TICK_SLOW >= 0.5 && M.TICK_FAST >= 0.3);
+});
+
 // ------------------------------------------------------------------ old TVs
 test('the game code is plain old JavaScript, so older TV web views can run it', () => {
-  ['game.js', 'ui.js', 'words.js'].forEach((f) => {
+  ['game.js', 'music.js', 'ui.js', 'words.js'].forEach((f) => {
     const src = fs.readFileSync(path.join(web, f), 'utf8').replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
     assert.ok(!/=>/.test(src), f + ' uses an arrow function');
     assert.ok(!/^\s*(let|const|class)\s/m.test(src), f + ' uses let, const or class');

@@ -24,6 +24,10 @@ that team (it's remembered). A child's turn can use the kids' words while an adu
 
 2 to 4 teams. The board is 20, 30 or 40 squares, and the turn timer is 30, 60 or 90 seconds.
 
+**Sound:** a bouncy marimba tune plays on the menus, the board and the results. While a team is describing there is only a
+soft tick-tock, which speeds up for the last 10 seconds. The Sound row in setup switches between music and effects,
+effects only, and off.
+
 ## Installing on the TV
 
 1. Push to `main`. GitHub Actions builds the APK and publishes it as a release (Actions tab, then Releases).
@@ -52,7 +56,8 @@ The app is a thin Android shell (`MainActivity.java`) that shows a web page in a
 | File | What it does |
 | --- | --- |
 | `game.js` | The rules: teams, moving along the board, the wheel, and the word bank that never repeats a word |
-| `ui.js` | The screens, the remote control keys, sounds, and the timer |
+| `ui.js` | The screens, the remote control keys, sound effects, and the timer |
+| `music.js` | The background music, made on the spot with the browser's audio (no sound files) |
 | `words.js` | The word lists |
 | `style.css` | How it looks (sized for a 1080p TV, scales to any size) |
 
@@ -87,5 +92,6 @@ Needs JDK 17 and the Android SDK (platform 35): `./gradlew assembleRelease`. The
 ## Ideas for later
 
 - Show the word on the describer's phone instead of the TV, so nobody has to turn away
+- Updating from inside the app (needs the permanent signing key above first, and internet access for the app)
 - A "last word" grace period when the timer ends
 - A choice of skip rules (limited skips, or skipping costs a point)

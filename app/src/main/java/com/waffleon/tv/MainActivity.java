@@ -20,7 +20,7 @@ import android.webkit.WebViewClient;
  * Waffle On for Android TV.
  *
  * The app is a thin shell: it shows the game's web page (everything under assets/web) in a WebView.
- * There is no server and no network use. The whole game lives in the web files.
+ * There is no server and no network use. The whole game, music included, lives in the web files.
  */
 public class MainActivity extends Activity {
 
@@ -129,6 +129,25 @@ public class MainActivity extends Activity {
         if (hasFocus) {
             goImmersive();
             if (webView != null) webView.requestFocus();
+        }
+    }
+
+    // Leaving the app (Home button, another app) must also stop the music and the timers.
+    @Override
+    protected void onPause() {
+        if (webView != null) {
+            webView.onPause();
+            webView.pauseTimers();
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) {
+            webView.onResume();
+            webView.resumeTimers();
         }
     }
 
