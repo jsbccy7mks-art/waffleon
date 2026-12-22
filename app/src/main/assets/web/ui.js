@@ -424,6 +424,7 @@
     if (scene.name === 'cover' || scene.name === 'count') {
       c = game.cats[d.cat];
       st.cb = phoneCardActive();
+      st.rs = respinOk();
       st.cn = d.control ? 'Control round' : c.name;
       st.cc = d.control ? '#f4b63f' : c.color;
       if (scene.name === 'count') st.n = d.n;
@@ -502,6 +503,8 @@
       if (scene.name === 'cover' && phone.claim === id) { phone.claim = ''; render(); }
     } else if (m.c === 'start') {
       if (scene.name === 'cover' && phone.claim === id) scenes.cover.key('ok');
+    } else if (m.c === 'respin') {
+      if (scene.name === 'cover' && (!phone.claim || phone.claim === id)) respin();
     } else if (m.c === 'got' || m.c === 'skip') phoneWord(m, id);
     phonePush();
   }
@@ -594,7 +597,7 @@
       return '<div class="screen how">' +
         '<h1>How to play</h1>' +
         '<div class="steps">' +
-        step(1, 'wheel', 'Spin the wheel', 'It picks the category. Land on <strong>All Play</strong> and every team can shout answers.') +
+        step(1, 'wheel', 'Spin the wheel', 'It picks the category, and you get one free spin again if you don\u2019t fancy it. Land on <strong>All Play</strong> and every team can shout answers.') +
         step(2, 'remote', 'Pass the remote', 'One person describes. <strong>Everyone else turns away</strong> from the TV and listens.') +
         step(3, 'chat', 'Describe it', 'The describer sees the word. ' + K('OK') + ' = got it, ' + KI('chevD') + ' = skip.') +
         step(4, 'flag', 'Race to the end', 'Each word moves your team one square. Stop on a spin square for a bonus, then win the <strong>Control</strong> round at the flag!') +
@@ -804,9 +807,23 @@
     },
     tap: function () { this.key('ok'); }
   };
+  // Free re-spins left this turn: one when the wheel picks the category, none when a board square or Control does.
+  var respins = 0;
+  function respinOk() {
+    return scene.name === 'cover' && respins > 0 && !scene.data.control && !scene.data.fromSquare;
+  }
+  // Back to the wheel for a different category. It starts spinning by itself, and the describer starts again.
+  function respin() {
+    if (!respinOk()) return;
+    respins--;
+    phone.claim = '';
+    sfx.move();
+    go('spin', { phase: 'ready', rot: 0, auto: true, avoid: scene.data.cat });
+  }
   // The team up next: a Control round if it is on the finish, otherwise the wheel or its square decides the category.
   function beginTurn() {
     var t = game.turn;
+    respins = (game.opts.pick === 'square' || G.inControl(game, t)) ? 0 : 1;
     if (G.inControl(game, t)) { go('cover', { cat: G.catIndex(game.cats, 'random'), control: true }); return; }
     if (game.opts.pick === 'square') { go('cover', { cat: G.catAt(game, game.teams[t].pos), fromSquare: true }); return; }
     go('spin', { phase: 'ready', rot: 0 });
@@ -912,7 +929,11 @@
       return '<div class="screen spin"><div class="wheelbox' + (landed ? ' landed' : '') + '" id="wbox">' + wheelSvg(d.rot, landed ? d.cat : undefined) + '</div>' +
         '<div class="spin-side">' + side + '</div></div>';
     },
-    after: function () { if (scene.data.phase === 'landed') sfx.reveal(); },
+    after: function () {
+      var d = scene.data;
+      if (d.phase === 'landed') sfx.reveal();
+      else if (d.auto && d.phase === 'ready') { d.auto = false; later(function () { if (scene.data.phase === 'ready') startSpin(); }, ms(450)); }
+    },
     key: function (k) {
       var d = scene.data;
       if (k !== 'ok') return;
@@ -926,6 +947,8 @@
     d.phase = 'spinning';
     var n = game.cats.length, W = G.wedgeSize(n);
     d.cat = G.pickCategory(undefined, n);
+    // a re-spin always lands somewhere new
+    if (d.avoid !== undefined && n > 1 && d.cat === d.avoid) d.cat = (d.cat + 1 + Math.floor(Math.random() * (n - 1))) % n;
     var target = G.spinTarget(d.cat, 4 + Math.floor(Math.random() * 3), (Math.random() - 0.5) * W * 0.8, n);
     var dur = ms(4200);
     var t0 = performance.now();
@@ -983,7 +1006,7 @@
           ? '<div class="look">' + ic('eyeOff') + 'Everyone else: don\u2019t peek at the describer\u2019s phone!</div>'
           : '<div class="look">' + ic('eyeOff') + 'Everyone else: turn away from the TV!</div>') +
         '<div class="packsel">Words<span class="val">' + ic('chevL') + G.PACKS[pi].name + ic('chevR') + '</span></div>' +
-        hint([K('OK') + 'Start when everyone is looking away', KI('chevL') + KI('chevR') + 'Change words']) + '</div>';
+        hint([K('OK') + 'Start when everyone is looking away', KI('chevL') + KI('chevR') + 'Change words'].concat(respinOk() ? [KI('chevD') + 'Spin again (once)'] : [])) + '</div>';
     },
     after: function () { if (scene.data.fromSquare || scene.data.control) sfx.reveal(); },
     key: function (k) {
@@ -995,6 +1018,8 @@
         saveCfg();
         sfx.move();
         render();
+      } else if (k === 'down') {
+        respin();
       } else if (k === 'ok') {
         go('count', { cat: scene.data.cat, n: 3, control: scene.data.control, phone: !!phone.claim && phoneCardActive() });
       }

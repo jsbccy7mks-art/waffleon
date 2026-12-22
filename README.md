@@ -18,6 +18,10 @@ This is an independent game with its own name and its own word lists. It is not 
 4. When the buzzer goes, the results screen shows what you got and skipped. If someone cheated or a button was pressed
    by mistake, change the score with **left/right** before carrying on.
 
+**Spin again:** if the wheel gives a category nobody fancies, the describer can press **down** on the "pass the remote"
+screen (or tap **Spin the wheel again** on their phone) for one free re-spin per turn. It always lands somewhere new, and
+the next team gets its own. There is no re-spin when a board square picks the category, or in the Control round.
+
 **All Play:** every team can shout answers. When the describer presses OK, they choose which team got it, and the
 timer pauses while they do.
 

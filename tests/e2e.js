@@ -768,6 +768,59 @@ const labelUnderPointer = (page) => page.evaluate(() => {
     await page.context().close();
   }
 
+  // one free re-spin of the wheel per turn
+  {
+    const page = await open(browser);
+    const body = () => page.evaluate(() => document.body.innerText);
+    await plain(page, {});
+    await startFromMenu(page);
+    await rndFor(page, 'object');      // the re-spin then lands on World, so the turn is an ordinary one
+    await spinWheel(page);
+    await press(page, 'Enter'); await waitScene(page, 'cover');
+    const first = (await dbg(page)).data.cat;
+    ok(/Spin again/.test(await body()), 'the cover offers a free spin again');
+    await shot(page, '84-cover-respin'); await layout(page, 'cover with Spin again');
+    await press(page, 'ArrowDown');
+    await waitScene(page, 'spin');
+    await until(async () => (await dbg(page)).data.phase === 'landed', 'the second spin to stop (it starts by itself)', 12000);
+    let d = await dbg(page);
+    ok(d.data.cat !== first, 'the re-spin lands on a different category: ' + first + ' then ' + d.data.cat);
+    await press(page, 'Enter'); await waitScene(page, 'cover');
+    ok((await dbg(page)).data.cat === d.data.cat && !/Spin again/.test(await body()), 'the new category is kept and the offer is gone: one re-spin per turn');
+    await press(page, 'ArrowDown'); await sleep(200);
+    ok((await scene(page)) === 'cover', 'Down does nothing a second time');
+    await press(page, 'Enter'); await waitScene(page, 'count'); await waitScene(page, 'turn');
+    await press(page, 'Enter');
+    await page.evaluate(() => { window.wo._debug().data.left = 0.01; });
+    await waitScene(page, 'result', 12000);
+    await press(page, 'Enter'); await waitScene(page, 'board');
+    await until(async () => (await dbg(page)).data.ready === true, 'tokens to move');
+    await rndFor(page, 'person');
+    await press(page, 'Enter'); await waitScene(page, 'spin'); await press(page, 'Enter');
+    await until(async () => (await dbg(page)).data.phase === 'landed', 'wheel to stop');
+    await press(page, 'Enter'); await waitScene(page, 'cover');
+    ok(/Spin again/.test(await body()), 'the next turn gets a fresh re-spin');
+    // pressing OK on the wheel while the automatic spin is waiting must not spin twice
+    await press(page, 'ArrowDown'); await waitScene(page, 'spin');
+    await press(page, 'Enter');
+    await until(async () => (await dbg(page)).data.phase === 'landed', 'the spin to stop', 12000);
+    await sleep(700);
+    ok((await scene(page)) === 'spin' && (await dbg(page)).data.phase === 'landed', 'one spin, even if OK is pressed straight away');
+    ok(page.errors.length === 0, 'no errors on a re-spin: ' + page.errors.join('; '));
+    await page.context().close();
+  }
+  // no re-spin when a board square decides the category
+  {
+    const page = await open(browser);
+    await setCfg(page, { pick: 'square', spin: false, control: false });
+    await startFromMenu(page);
+    await press(page, 'Enter'); await waitScene(page, 'cover');
+    ok(!/Spin again/.test(await page.evaluate(() => document.body.innerText)), 'square mode has no re-spin');
+    await press(page, 'ArrowDown'); await sleep(200);
+    ok((await scene(page)) === 'cover', 'Down does nothing in square mode');
+    await page.context().close();
+  }
+
   // a spin square: forward bonus
   {
     const page = await open(browser);
@@ -1096,6 +1149,20 @@ const labelUnderPointer = (page) => page.evaluate(() => {
     await press(tv, 'Enter'); await waitScene(tv, 'cover');
     ok(/tap/.test(await text(tv, '.phoneline')), 'a new turn starts with nobody holding the word');
     await until(() => ph.evaluate(() => document.getElementById('v-claim').className === 'show'), 'the claim button for the new turn');
+    // the phone can ask for the free re-spin, once
+    ok(await ph.evaluate(() => document.getElementById('b-re1').offsetParent !== null), 'the phone offers "Spin the wheel again"');
+    await shot(ph, '85-phone-respin');
+    const before = (await dbg(tv)).data.cat;
+    await ph.click('#b-re1');
+    await waitScene(tv, 'spin');
+    await until(async () => /wheel/i.test(await text(ph, '#note-p')), 'the phone to say the wheel is spinning');
+    await until(async () => (await dbg(tv)).data.phase === 'landed', 'the phone-requested spin to stop', 12000);
+    await press(tv, 'Enter'); await waitScene(tv, 'cover');
+    ok((await dbg(tv)).data.cat !== before, 'the re-spin asked for on the phone picks a different category');
+    await until(() => ph.evaluate(() => document.getElementById('v-claim').className === 'show' && document.getElementById('b-re1').offsetParent === null), 'the phone to go back to claim with no re-spin button');
+    ok(true, 'the phone offers the re-spin only once per turn');
+    await tv.evaluate(() => window.wo.onPhone({ c: 'respin', id: 'other1' }));
+    ok((await scene(tv)) === 'cover', 'a second re-spin request is ignored');
     await press(tv, 'Enter'); await waitScene(tv, 'turn');
     d = await dbg(tv);
     ok(d.data.phone === false && (await tv.$$('#word')).length === 1, 'without a claim the word shows on the TV as usual');

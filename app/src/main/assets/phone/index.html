@@ -56,8 +56,8 @@ button:disabled { opacity: 0.45; }
 <div id="top"><div class="logo">Waffle <b>On</b></div><div id="dot"></div></div>
 <main>
   <section id="v-note"><h1 id="note-h">Connecting&hellip;</h1><p id="note-p"></p></section>
-  <section id="v-claim"><div id="claim-team" class="team"></div><h1>Are you describing?</h1><p id="claim-p"></p><button id="b-claim">I'm describing</button></section>
-  <section id="v-ready"><div id="ready-team" class="team"></div><h1>You're the describer!</h1><p>Wait until everyone else is looking away from the TV, then press Start. The word will appear on this phone.</p><button id="b-start">Start</button><button id="b-not" class="grey">Not me</button></section>
+  <section id="v-claim"><div id="claim-team" class="team"></div><h1>Are you describing?</h1><p id="claim-p"></p><button id="b-claim">I'm describing</button><button id="b-re1" class="grey" style="display:none">Spin the wheel again</button><p class="small" id="re1-p" style="display:none">One free re-spin per turn. It picks a different category.</p></section>
+  <section id="v-ready"><div id="ready-team" class="team"></div><h1>You're the describer!</h1><p>Wait until everyone else is looking away from the TV, then press Start. The word will appear on this phone.</p><button id="b-start">Start</button><button id="b-re2" class="grey" style="display:none">Spin the wheel again</button><button id="b-not" class="grey">Not me</button></section>
   <section id="v-count"><div class="count" id="count">3</div><h1 style="text-align:center">Get ready!</h1></section>
   <section id="v-card">
     <div class="bar"><span class="pill" id="c-cat"></span><span class="clock" id="c-clock"></span></div>
@@ -120,7 +120,7 @@ button:disabled { opacity: 0.45; }
       .catch(function () { /* the next poll sorts it out */ });
   }
   function paintButtons() {
-    var ids = ['b-got', 'b-skip', 'b-skip2'];
+    var ids = ['b-got', 'b-skip', 'b-skip2', 'b-re1', 'b-re2'];
     for (var i = 0; i < ids.length; i++) $(ids[i]).disabled = busy;
     var chips = $('chips').getElementsByTagName('button');
     for (var j = 0; j < chips.length; j++) chips[j].disabled = busy;
@@ -211,6 +211,8 @@ button:disabled { opacity: 0.45; }
       show('count');
       $('count').textContent = s.n || '';
     } else if (sc === 'cover' && s.cb) {
+      // one free re-spin per turn, while the category can still change
+      $('b-re1').style.display = $('re1-p').style.display = $('b-re2').style.display = s.rs ? '' : 'none';
       if (mine) {
         show('ready');
         teamChip($('ready-team'), team);
@@ -266,6 +268,8 @@ button:disabled { opacity: 0.45; }
   $('b-claim').onclick = function () { post({ c: 'claim' }); };
   $('b-start').onclick = function () { post({ c: 'start' }); };
   $('b-not').onclick = function () { post({ c: 'unclaim' }); };
+  $('b-re1').onclick = function () { post({ c: 'respin' }); };
+  $('b-re2').onclick = function () { post({ c: 'respin' }); };
   $('b-got').onclick = function () { post({ c: 'got', ws: st.ws }); };
   $('b-skip').onclick = function () { post({ c: 'skip', ws: st.ws }); };
   $('b-skip2').onclick = function () { post({ c: 'skip', ws: st.ws }); };
